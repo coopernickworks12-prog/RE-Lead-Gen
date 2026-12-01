@@ -365,7 +365,10 @@ DEFAULT_SETTINGS = {
     "twilio_token": "",
     "twilio_from": "",
     "app_password": "",
-    "login_off": "1",  # 1 = no login screen (anyone with the link gets in)
+    # 1 = no login screen. Only honored on your own computer, for requests from
+    # that computer; a hosted copy always requires a login (see security.py).
+    "login_off": "0",
+    "session_version": "1",  # changing it signs the owner out everywhere
     "last_reply_check": "",
     "last_engine_run": "",
     "last_nurture_date": "",
@@ -399,36 +402,103 @@ DEFAULT_SETTINGS = {
 }
 
 SECRET_SETTINGS = ("smtp_pass", "imap_pass", "twilio_token")
+KEY_FILE = os.path.join(DATA_DIR, "secret.key")
+
+
+class SecretStoreError(RuntimeError):
+    """Raised instead of ever saving a password without encryption."""
+
+
+def _key_material():
+    """Keys used to encrypt stored passwords, newest first.
+
+    Hosted: SECRET_KEY (required), plus SECRET_KEY_PREVIOUS while you rotate it.
+    On your computer without SECRET_KEY: a random key kept in data/secret.key
+    (next to, but separate from, the database; both stay on your computer)."""
+    keys = []
+    if os.environ.get("SECRET_KEY"):
+        keys.append(os.environ["SECRET_KEY"])
+    elif not HOSTED and not IS_POSTGRES:
+        keys.append(_local_key())
+    for old in (os.environ.get("SECRET_KEY_PREVIOUS") or "").split(","):
+        if old.strip():
+            keys.append(old.strip())
+    return keys
+
+
+def _local_key():
+    if os.path.exists(KEY_FILE):
+        with open(KEY_FILE, encoding="utf-8") as f:
+            k = f.read().strip()
+            if k:
+                return k
+    os.makedirs(DATA_DIR, exist_ok=True)
+    k = secrets.token_urlsafe(48)
+    fd = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(k)
+    return k
 
 
 def _fernet():
-    key = os.environ.get("SECRET_KEY")
-    if not key:
+    keys = _key_material()
+    if not keys:
         return None
-    try:
-        from cryptography.fernet import Fernet
-    except ImportError:
-        return None
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()))
+    from cryptography.fernet import Fernet, MultiFernet
+    return MultiFernet([Fernet(base64.urlsafe_b64encode(hashlib.sha256(k.encode()).digest())) for k in keys])
 
 
-def _encrypt(v):
-    f = _fernet()
-    if not f or not v or v.startswith("enc:"):
-        return v
-    return "enc:" + f.encrypt(v.encode()).decode()
-
-
-def _decrypt(v):
-    if not v or not v.startswith("enc:"):
+def encrypt_secret(v):
+    if not v or v.startswith("enc:"):
         return v
     f = _fernet()
     if not f:
-        return ""
+        raise SecretStoreError("SECRET_KEY is not set, so passwords can't be stored safely.")
+    return "enc:" + f.encrypt(v.encode()).decode()
+
+
+def decrypt_secret(v):
+    """Returns (plain_text, ok). ok is False if the value can't be decrypted,
+    usually because SECRET_KEY changed."""
+    if not v or not v.startswith("enc:"):
+        return v, True
+    f = _fernet()
+    if not f:
+        return "", False
     try:
-        return f.decrypt(v[4:].encode()).decode()
-    except Exception:
-        return ""
+        return f.decrypt(v[4:].encode()).decode(), True
+    except Exception:  # noqa: BLE001  (InvalidToken)
+        return "", False
+
+
+# Old names kept for any code that still calls them.
+def _encrypt(v):
+    return encrypt_secret(v)
+
+
+def _decrypt(v):
+    return decrypt_secret(v)[0]
+
+
+def rotate_secrets(conn):
+    """Re-encrypt stored passwords with the newest key. Run after changing
+    SECRET_KEY (with the old one in SECRET_KEY_PREVIOUS). Returns how many changed."""
+    f = _fernet()
+    if not f:
+        return 0
+    n = 0
+    for key in SECRET_SETTINGS:
+        r = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        if r and r["value"] and r["value"].startswith("enc:"):
+            try:
+                new = "enc:" + f.rotate(r["value"][4:].encode()).decode()
+            except Exception:  # noqa: BLE001
+                continue
+            if new != r["value"]:
+                conn.execute("UPDATE settings SET value=? WHERE key=?", (new, key))
+                n += 1
+    conn.commit()
+    return n
 
 
 # ---------------------------------------------------------------- row type
@@ -475,7 +545,7 @@ class Cursor:
 
 
 # Tables with an auto-numbered id: on Postgres, inserts into these get "RETURNING id".
-_INSERT_RE = re.compile(r"^\s*INSERT\s+INTO\s+(?!(settings|dnc_numbers|uploads)\b)\w+", re.I)
+_INSERT_RE = re.compile(r"^\s*INSERT\s+INTO\s+(?!(settings|dnc_numbers|uploads|schema_migrations)\b)\w+", re.I)
 
 
 class Conn:
@@ -543,16 +613,10 @@ def connect():
 
 
 def init():
+    """Bring the database up to date (see migrations.py) and return a connection."""
+    import migrations
     conn = connect()
-    pk = "SERIAL PRIMARY KEY" if conn.pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
-    if conn.pg:  # several cloud instances can start at once; let one set up at a time
-        conn.execute("SELECT pg_advisory_xact_lock(4244)")
-    conn.executescript(SCHEMA.format(pk=pk))
-    ensure_columns(conn, "leads", LEAD_EXTRA_COLUMNS)
-    for table, cols in EXTRA_COLUMNS.items():
-        ensure_columns(conn, table, cols)
-    conn.execute("UPDATE leads SET roles=',' || lead_type || ',' WHERE roles IS NULL OR roles=''")
-    conn.commit()
+    migrations.migrate(conn)
     s = get_settings(conn)
     if not s.get("secret_key"):
         set_settings(conn, {"secret_key": secrets.token_hex(32)})
@@ -575,18 +639,29 @@ def get_settings(conn):
     out = dict(DEFAULT_SETTINGS)
     for row in conn.execute("SELECT key, value FROM settings").fetchall():
         out[row["key"]] = row["value"] if row["value"] is not None else ""
+    bad = []
     for k in SECRET_SETTINGS:
-        out[k] = _decrypt(out.get(k, ""))
+        out[k], ok = decrypt_secret(out.get(k, ""))
+        if not ok:
+            bad.append(k)
+    out["_secret_errors"] = ",".join(bad)  # shown on the Settings page; never stored
     return out
 
 
 def set_settings(conn, values):
+    """Saves settings. Raises SecretStoreError rather than store a password unencrypted."""
+    rows = []
     for k, v in values.items():
+        if k.startswith("_"):
+            continue
+        v = "" if v is None else str(v)
         if k in SECRET_SETTINGS:
-            v = _encrypt("" if v is None else str(v))
+            v = encrypt_secret(v)
+        rows.append((k, v))
+    for k, v in rows:
         conn.execute(
             "INSERT INTO settings(key, value) VALUES(?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (k, "" if v is None else str(v)),
+            (k, v),
         )
     conn.commit()

@@ -24,7 +24,7 @@
         <td class="small nowrap">{{ t.due_at|local }}</td>
         <td class="nowrap">
           {% if not t.done %}
-          <form method="post" action="{{ url_for('task_done', task_id=t.id) }}" class="btn-row">
+          <form method="post" action="{{ url_for('task_done', task_id=t.id) }}" class="btn-row">{{ csrf_field() }}
             <select name="outcome" style="width:auto" class="small">
               <option>Done</option><option>No answer</option><option>Left voicemail</option><option>Talked</option><option>Skipped</option>
             </select>

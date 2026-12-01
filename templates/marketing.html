@@ -13,7 +13,7 @@
         {% for t in templates %}<a class="btn sm {{ 'primary' if tpl and tpl.key == t.key }}" href="{{ url_for('marketing', t=t.key) }}#tpl">{{ t.name }} <span class="muted">· {{ t.kind }}</span></a>{% endfor %}
       </div>
       {% if tpl %}
-      <form method="post" id="tpl">
+      <form method="post" id="tpl">{{ csrf_field() }}
         <input type="hidden" name="action" value="render"><input type="hidden" name="t" value="{{ tpl.key }}">
         {% for f in tpl.fields %}<div class="field"><label>{{ field_labels[f] }}</label><input type="text" name="{{ f }}" value="{{ form.get(f, '') }}"></div>{% endfor %}
         {% if tpl.kind == 'Email' %}<p class="small muted">Email templates keep <code>{first_name}</code> so each person gets their own name. Copy it into a contact's "Send a message", or use it as a sequence step.</p>{% endif %}
@@ -23,7 +23,7 @@
         <div class="field" style="margin-top:12px"><label>Ready to copy{% if tpl.subject %} (subject: {{ tpl.subject }}){% endif %}</label><textarea id="out" style="min-height:200px">{{ result }}</textarea></div>
         <div class="btn-row"><button class="btn sm" onclick="navigator.clipboard.writeText(document.getElementById('out').value);this.textContent='Copied'">Copy</button></div>
         {% if flags %}<div class="fh"><strong>Fair housing check:</strong> {% for f in flags %}“{{ f.phrase }}”: {{ f.why }}. {{ f.tip }}. {% endfor %}</div>{% else %}<p class="small" style="color:var(--ok)">✓ No fair housing flags.</p>{% endif %}
-        <form method="post" class="btn-row" style="margin-top:10px">
+        <form method="post" class="btn-row" style="margin-top:10px">{{ csrf_field() }}
           <input type="hidden" name="action" value="calendar_add"><input type="hidden" name="title" value="{{ tpl.name }}{% if form.get('address') %}: {{ form.get('address') }}{% endif %}">
           <textarea name="body" hidden>{{ result }}</textarea>
           <select name="channel" style="width:auto">{% for k, v in CONTENT_CHANNELS %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
@@ -44,14 +44,14 @@
             <td class="small nowrap">{{ c.scheduled_for|datefmt('%a %b %-d') if c.scheduled_for else '—' }}</td>
             <td><strong>{{ c.title }}</strong>{% if c.body %}<details class="small"><summary class="muted">text</summary><pre style="white-space:pre-wrap;font-family:inherit">{{ c.body }}</pre></details>{% endif %}</td>
             <td class="small">{{ dict(CONTENT_CHANNELS).get(c.channel, c.channel) }}</td>
-            <td><form method="post" class="inline"><input type="hidden" name="action" value="calendar_status"><input type="hidden" name="id" value="{{ c.id }}">
+            <td><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="calendar_status"><input type="hidden" name="id" value="{{ c.id }}">
               <select name="status" onchange="this.form.submit()" style="width:auto" class="small">{% for k, v in CONTENT_STATUSES %}<option value="{{ k }}" {{ 'selected' if c.status==k }}>{{ v }}</option>{% endfor %}</select></form></td>
-            <td><form method="post" class="inline"><input type="hidden" name="action" value="calendar_delete"><input type="hidden" name="id" value="{{ c.id }}"><button class="btn sm">×</button></form></td>
+            <td><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="calendar_delete"><input type="hidden" name="id" value="{{ c.id }}"><button class="btn sm">×</button></form></td>
           </tr>
         {% else %}<tr><td colspan="5" class="empty" style="padding:16px">Nothing planned yet.</td></tr>{% endfor %}
         </tbody>
       </table>
-      <form method="post" class="btn-row" style="padding:12px 16px">
+      <form method="post" class="btn-row" style="padding:12px 16px">{{ csrf_field() }}
         <input type="hidden" name="action" value="calendar_add">
         <input type="text" name="title" placeholder="Post idea" style="flex:1">
         <select name="channel" style="width:auto">{% for k, v in CONTENT_CHANNELS %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
@@ -69,7 +69,7 @@
     </div>
   </div>
   <div>
-    <form method="post" action="{{ url_for('fair_housing_check') }}" class="card">
+    <form method="post" action="{{ url_for('fair_housing_check') }}" class="card">{{ csrf_field() }}
       <h2>Fair housing checker</h2>
       <p class="small muted">Paste any ad, post, listing description or email.</p>
       <div class="field"><textarea name="text" style="min-height:160px"></textarea></div>

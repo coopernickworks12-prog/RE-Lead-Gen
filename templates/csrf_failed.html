@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Please try again · Hub</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="capture-body">
+  <div class="capture" style="max-width:480px">
+    <div class="card">
+      <h1>Please try again</h1>
+      <p>That form had expired or didn't come from this site, so nothing was saved. This protects you from other websites submitting forms in your name.</p>
+      <p class="small muted">Go back, reload the page, and submit it again.</p>
+      <a class="btn primary" href="{{ back }}">Go back</a>
+    </div>
+  </div>
+</body>
+</html>

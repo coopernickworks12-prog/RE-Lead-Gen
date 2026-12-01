@@ -36,7 +36,7 @@
       {% if not apps and not leases %}<div class="empty">None yet.</div>{% endif %}
     </div>
   </div>
-  <form method="post" class="card">
+  <form method="post" class="card">{{ csrf_field() }}
     <h2>Details</h2>
     <div class="field"><label>Address</label><input type="text" name="address" value="{{ p.address }}"></div>
     <div class="fields">

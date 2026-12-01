@@ -9,7 +9,7 @@
 </div>
 <div class="grid g-side">
   <div>
-    <form method="post" class="card flush" style="margin-bottom:16px">
+    <form method="post" class="card flush" style="margin-bottom:16px">{{ csrf_field() }}
       <input type="hidden" name="action" value="email_matches">
       <div style="padding:14px 16px 0" class="card-head"><h2>Matching renters ({{ matches|length }})</h2><button class="btn sm primary">Email selected</button></div>
       <table>
@@ -31,7 +31,7 @@
         <tbody>
         {% for ap in apps %}
           <tr><td>{% if ap.lead_id %}<a href="{{ url_for('lead_detail', lead_id=ap.lead_id) }}">{{ ap.first_name }} {{ ap.last_name }}</a>{% endif %}</td><td class="small">{{ ap.submitted_at|datefmt }}</td>
-            <td><form method="post" class="inline"><input type="hidden" name="action" value="app_status"><input type="hidden" name="id" value="{{ ap.id }}">
+            <td><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="app_status"><input type="hidden" name="id" value="{{ ap.id }}">
               <select name="status" onchange="this.form.submit()" style="width:auto" class="small">{% for k, v in APP_STATUSES %}<option value="{{ k }}" {{ 'selected' if ap.status==k }}>{{ v }}</option>{% endfor %}</select></form></td>
             <td class="small">{{ ap.notes }}</td></tr>
         {% else %}<tr><td colspan="4" class="empty" style="padding:16px">No applications yet.</td></tr>{% endfor %}
@@ -48,19 +48,19 @@
     <div class="card">
       <h2>Leases</h2>
       {% for ls in leases %}<div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)">{{ ls.t_first or '' }} {{ ls.t_last or '' }} · {{ ls.start_date|datefmt }} – {{ ls.end_date|datefmt }} · {{ ls.rent|usd if ls.rent else '' }}/mo · <span class="pill">{{ ls.status }}</span>
-        {% if ls.status == 'active' %}<form method="post" class="inline"><input type="hidden" name="action" value="lease_end"><input type="hidden" name="id" value="{{ ls.id }}">
+        {% if ls.status == 'active' %}<form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="lease_end"><input type="hidden" name="id" value="{{ ls.id }}">
           <button class="btn sm" name="status" value="renewed">Renewed</button><button class="btn sm" name="status" value="ended">Ended</button></form>{% endif %}</div>
       {% else %}<div class="empty">No leases yet.</div>{% endfor %}
     </div>
   </div>
   <div>
-    <form method="post" class="card" style="margin-bottom:16px">
+    <form method="post" class="card" style="margin-bottom:16px">{{ csrf_field() }}
       <input type="hidden" name="action" value="showing"><h2>Book a showing</h2>
       <div class="field"><select name="lead_id"><option value="">(no contact)</option>{% for r in renters %}<option value="{{ r.id }}">{{ r.first_name }} {{ r.last_name }}</option>{% endfor %}</select></div>
       <div class="field"><input type="datetime-local" name="when"></div>
       <button class="btn sm">Book showing</button>
     </form>
-    <form method="post" class="card" style="margin-bottom:16px">
+    <form method="post" class="card" style="margin-bottom:16px">{{ csrf_field() }}
       <input type="hidden" name="action" value="application"><h2>Log an application</h2>
       <div class="field"><select name="lead_id"><option value="">(choose renter)</option>{% for r in renters %}<option value="{{ r.id }}">{{ r.first_name }} {{ r.last_name }}</option>{% endfor %}</select></div>
       <div class="field"><input type="date" name="submitted_at"></div>
@@ -68,7 +68,7 @@
       <p class="help">Use the same written screening criteria for every applicant. Don't note anything about protected classes (race, religion, family status, disability, etc.).</p>
       <button class="btn sm">Add application</button>
     </form>
-    <form method="post" class="card">
+    <form method="post" class="card">{{ csrf_field() }}
       <input type="hidden" name="action" value="lease"><h2>Record a lease</h2>
       <div class="field"><label>Tenant</label><select name="tenant_lead_id"><option value="">(none)</option>{% for r in renters %}<option value="{{ r.id }}">{{ r.first_name }} {{ r.last_name }}</option>{% endfor %}</select></div>
       <div class="fields"><div class="field"><label>Start</label><input type="date" name="start_date"></div><div class="field"><label>End</label><input type="date" name="end_date"></div></div>

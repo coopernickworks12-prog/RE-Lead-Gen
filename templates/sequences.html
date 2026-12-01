@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Follow-up sequences</h1><div class="muted">Each new lead is matched to a sequence by type, source, and whether they reached out to you.</div></div>
-  <form method="post" action="{{ url_for('sequence_new') }}" class="btn-row">
+  <form method="post" action="{{ url_for('sequence_new') }}" class="btn-row">{{ csrf_field() }}
     <input type="text" name="name" placeholder="New sequence name" style="width:220px">
     <select name="lead_type" style="width:auto">{% for k, v in TYPES %}{% if k not in ['past_client','sphere','referral_partner'] %}<option value="{{ k }}">{{ v }}</option>{% endif %}{% endfor %}</select>
     <button class="btn primary">Create</button>

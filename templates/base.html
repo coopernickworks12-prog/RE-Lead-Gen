@@ -13,37 +13,46 @@
       {% set ep = request.endpoint or '' %}
       <nav class="nav">
         <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' }}">Dashboard</a>
-        <a href="{{ url_for('leads') }}" class="{{ 'active' if ep.startswith('lead') }}">Contacts</a>
-        <a href="{{ url_for('tasks') }}" class="{{ 'active' if ep.startswith('task') }}">Tasks{% if open_task_count %}<span class="count">{{ open_task_count }}</span>{% endif %}</a>
-        <a href="{{ url_for('pipeline') }}" class="{{ 'active' if ep in ['pipeline','deal_new','deal_detail'] }}">Pipeline</a>
-        <a href="{{ url_for('analyzer_list') }}" class="{{ 'active' if ep.startswith('analyzer') }}">Analyzer</a>
-        <a href="{{ url_for('open_houses') }}" class="{{ 'active' if ep.startswith('open_house') }}">Open houses</a>
-        <a href="{{ url_for('rentals') }}" class="{{ 'active' if ep.startswith('rental') }}">Rentals</a>
-        <a href="{{ url_for('marketing') }}" class="{{ 'active' if ep in ['marketing','market_update','fair_housing_check'] }}">Marketing</a>
-        {% if not me or me.role == 'owner' %}<a href="{{ url_for('money') }}" class="{{ 'active' if ep.startswith('money') }}">Money</a>{% endif %}
-        <a href="{{ url_for('inbox') }}" class="{{ 'active' if ep == 'inbox' }}">Inbox</a>
-        <details class="more {{ 'active' if ep in ['properties','property_detail','import_leads','import_confirm','sequences','sequence_edit','settings','team'] }}">
+        {% if can('contacts.view') %}<a href="{{ url_for('leads') }}" class="{{ 'active' if ep.startswith('lead') }}">Contacts</a>
+        <a href="{{ url_for('tasks') }}" class="{{ 'active' if ep.startswith('task') }}">Tasks{% if open_task_count %}<span class="count">{{ open_task_count }}</span>{% endif %}</a>{% endif %}
+        {% if can('deals.view') %}<a href="{{ url_for('pipeline') }}" class="{{ 'active' if ep in ['pipeline','deal_new','deal_detail'] }}">Pipeline</a>{% endif %}
+        {% if can('analyses.view') %}<a href="{{ url_for('analyzer_list') }}" class="{{ 'active' if ep.startswith('analyzer') }}">Analyzer</a>{% endif %}
+        {% if can('open_houses.view') %}<a href="{{ url_for('open_houses') }}" class="{{ 'active' if ep.startswith('open_house') }}">Open houses</a>{% endif %}
+        {% if can('rentals.view') %}<a href="{{ url_for('rentals') }}" class="{{ 'active' if ep.startswith('rental') }}">Rentals</a>{% endif %}
+        {% if can('marketing.view') %}<a href="{{ url_for('marketing') }}" class="{{ 'active' if ep in ['marketing','market_update','fair_housing_check'] }}">Marketing</a>{% endif %}
+        {% if can('finance.view') %}<a href="{{ url_for('money') }}" class="{{ 'active' if ep.startswith('money') }}">Money</a>{% endif %}
+        {% if can('contacts.view') %}<a href="{{ url_for('inbox') }}" class="{{ 'active' if ep == 'inbox' }}">Inbox</a>{% endif %}
+        <details class="more {{ 'active' if ep in ['properties','property_detail','import_leads','import_confirm','sequences','sequence_edit','settings','team','audit_log','account_password'] }}">
           <summary>More ▾</summary>
           <div class="menu">
-            <a href="{{ url_for('properties') }}">Properties</a>
-            <a href="{{ url_for('import_leads') }}">Import contacts</a>
-            <a href="{{ url_for('sequences') }}">Follow-up sequences</a>
-            {% if not me or me.role == 'owner' %}<a href="{{ url_for('team') }}">Team</a><a href="{{ url_for('settings') }}">Settings</a>{% endif %}
+            {% if can('properties.view') %}<a href="{{ url_for('properties') }}">Properties</a>{% endif %}
+            {% if can('contacts.import') %}<a href="{{ url_for('import_leads') }}">Import contacts</a>{% endif %}
+            {% if can('sequences.view') %}<a href="{{ url_for('sequences') }}">Follow-up sequences</a>{% endif %}
+            {% if can('team.view') %}<a href="{{ url_for('team') }}">Team</a>{% endif %}
+            {% if can('settings.manage') %}<a href="{{ url_for('settings') }}">Settings</a>{% endif %}
+            {% if can('audit.view') %}<a href="{{ url_for('audit_log') }}">Activity log</a>{% endif %}
+            <a href="{{ url_for('account_password') }}">{{ 'Set a password' if local_no_login and not s.app_password else 'Change my password' }}</a>
           </div>
         </details>
       </nav>
       <div class="spacer"></div>
-      {% if me %}<span class="small" style="color:#cfd5e1">{{ me.name }} · {{ ROLE_LABELS[me.role] }}</span>{% endif %}
-      {% if (s.app_password or me or HOSTED) and s.login_off != '1' %}<a href="{{ url_for('logout') }}" class="small" style="color:#cfd5e1">Log out</a>{% endif %}
+      {% if me %}<span class="small" style="color:#cfd5e1">{{ me.name }} · {{ ROLE_LABELS.get(me.role, me.role) }}</span>{% endif %}
+      {% if not local_no_login %}<form method="post" action="{{ url_for('logout') }}" class="inline">{{ csrf_field() }}<button class="linklike small" style="color:#cfd5e1">Log out</button></form>{% endif %}
     </div>
   </header>
   <main class="wrap">
+    {% if local_no_login %}
+      <div class="banner info"><strong>No login on this computer.</strong> That's only allowed here on your own PC; the online version always asks for a password.</div>
+    {% endif %}
+    {% if config_warnings and can('settings.manage') %}
+      {% for w in config_warnings %}<div class="banner warn">{{ w }}</div>{% endfor %}
+    {% endif %}
     {% if not outreach_allowed %}
-      <div class="banner warn"><strong>Outreach is locked</strong> until your Florida license is active under a broker. You can build lists, import contacts and preview every message, but nothing goes out and your public forms show "coming soon". Unlock it in <a href="{{ url_for('settings') }}#license">Settings → License</a>.</div>
+      <div class="banner warn"><strong>Outreach is locked</strong> until your Florida license is active under a broker. You can build lists, import contacts and preview every message, but nothing goes out and your public forms show "coming soon". {% if can('settings.manage') %}Unlock it in <a href="{{ url_for('settings') }}#license">Settings → License</a>.{% endif %}</div>
     {% elif s.dry_run == '1' %}
       <div class="banner warn"><strong>Preview mode is on.</strong> Nothing is actually sent; messages are saved as previews. Turn it off in <a href="{{ url_for('settings') }}">Settings</a> when you're ready.</div>
     {% endif %}
-    {% if setup_missing and request.endpoint != 'settings' %}
+    {% if setup_missing and request.endpoint != 'settings' and can('settings.manage') %}
       <div class="banner info">To finish setup, add {{ setup_missing|join(', ') }} in <a href="{{ url_for('settings') }}">Settings</a>.</div>
     {% endif %}
     {% with msgs = get_flashed_messages(with_categories=true) %}

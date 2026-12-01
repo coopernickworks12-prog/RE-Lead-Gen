@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Team · Hub{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Team</h1><div class="muted">Add agents and assistants when you're ready to grow. Each person gets their own login. Your original password always logs you in as the owner.</div></div></div>
+<div class="page-head"><div><h1>Team</h1><div class="muted">Each person gets their own login and sees only what their role allows. Your owner password (email left blank on the login page) always signs you in as the owner.</div></div></div>
 <div class="grid g-side">
   <div>
     <div class="card flush" style="margin-bottom:16px">
@@ -11,20 +11,21 @@
         {% for u in users %}
           <tr {% if not u.active %}style="opacity:.5"{% endif %}>
             <td><strong>{{ u.name }}</strong><div class="small muted">{{ u.email }}{% if not u.active %} · deactivated{% endif %}</div></td>
-            <td><form method="post" class="inline"><input type="hidden" name="action" value="role"><input type="hidden" name="id" value="{{ u.id }}">
-              <select name="role" onchange="this.form.submit()" style="width:auto" class="small">{% for k, v in ROLES %}<option value="{{ k }}" {{ 'selected' if u.role==k }}>{{ v }}</option>{% endfor %}</select></form></td>
+            <td>{% if can_manage %}<form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="role"><input type="hidden" name="id" value="{{ u.id }}">
+              <select name="role" onchange="this.form.submit()" style="width:auto" class="small">{% if u.role not in assignable|map('first')|list %}<option value="{{ u.role }}" selected>{{ ROLE_LABELS.get(u.role, u.role) }}</option>{% endif %}{% for k, v in assignable %}<option value="{{ k }}" {{ 'selected' if u.role==k }}>{{ v }}</option>{% endfor %}</select></form>
+              {% else %}{{ ROLE_LABELS.get(u.role, u.role) }}{% endif %}</td>
             <td><a href="{{ url_for('leads', assigned=u.id) }}">{{ u.n_leads }}</a></td><td>{{ u.n_deals }}</td>
-            <td class="nowrap">
-              <form method="post" class="inline"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ u.id }}"><button class="btn sm">{{ 'Deactivate' if u.active else 'Reactivate' }}</button></form>
+            <td class="nowrap">{% if can_manage %}
+              <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ u.id }}"><button class="btn sm">{{ 'Deactivate' if u.active else 'Reactivate' }}</button></form>
               <details class="inline-details"><summary class="btn sm">Reset password</summary>
-                <form method="post" class="btn-row" style="margin-top:6px"><input type="hidden" name="action" value="reset"><input type="hidden" name="id" value="{{ u.id }}"><input type="password" name="password" minlength="10" placeholder="New password" autocomplete="new-password"><button class="btn sm">Save</button></form></details>
-            </td>
+                <form method="post" class="btn-row" style="margin-top:6px">{{ csrf_field() }}<input type="hidden" name="action" value="reset"><input type="hidden" name="id" value="{{ u.id }}"><input type="password" name="password" minlength="{{ min_len }}" placeholder="New password ({{ min_len }}+ characters)" autocomplete="new-password"><button class="btn sm">Save</button></form></details>
+            {% endif %}</td>
           </tr>
         {% else %}<tr><td colspan="5" class="empty" style="padding:16px">Just you for now.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>
-    <form method="post" class="card">
+    {% if can_manage %}<form method="post" class="card">{{ csrf_field() }}
       <input type="hidden" name="action" value="routing">
       <h2>New lead routing</h2>
       <p class="small muted">Who gets brand-new leads from your web forms and open house sign-ins. {{ unassigned }} contact{{ 's are' if unassigned != 1 else ' is' }} currently unassigned (owner).</p>
@@ -34,22 +35,27 @@
         {% for u in team_users if u.role == 'agent' %}<option value="user:{{ u.id }}" {{ 'selected' if s.lead_routing=='user:' ~ u.id }}>Always to {{ u.name }}</option>{% endfor %}
       </select></div>
       <button class="btn">Save routing</button>
-    </form>
+    </form>{% endif %}
   </div>
-  <form method="post" class="card">
+  {% if can_manage %}<form method="post" class="card">{{ csrf_field() }}
     <input type="hidden" name="action" value="add">
     <h2>Add a team member</h2>
     <div class="field"><label>Name</label><input type="text" name="name"></div>
     <div class="field"><label>Email (their login)</label><input type="email" name="email"></div>
-    <div class="field"><label>Role</label><select name="role">{% for k, v in ROLES %}<option value="{{ k }}" {{ 'selected' if k=='agent' }}>{{ v }}</option>{% endfor %}</select></div>
-    <div class="field"><label>Temporary password</label><input type="password" name="password" minlength="10" autocomplete="new-password"></div>
+    <div class="field"><label>Role</label><select name="role">{% for k, v in assignable %}<option value="{{ k }}" {{ 'selected' if k=='agent' }}>{{ v }}</option>{% endfor %}</select>
+      {% if on_preview %}<div class="help">On this preview link only the original three roles can be given out, because your live site (older code) shares this database. The new roles appear once this version is live.</div>{% endif %}</div>
+    <div class="field"><label>Temporary password</label><input type="password" name="password" minlength="{{ min_len }}" autocomplete="new-password"><div class="help">At least {{ min_len }} characters.</div></div>
     <dl class="small" style="margin:10px 0">
-      <dt><strong>Agent</strong></dt><dd class="muted">Sees only contacts and deals assigned to them. No money, settings or backups.</dd>
-      <dt><strong>Assistant</strong></dt><dd class="muted">Sees all contacts, tasks, open houses, pipeline and marketing. No money, settings or backups.</dd>
-      <dt><strong>Owner</strong></dt><dd class="muted">Everything.</dd>
+      <dt><strong>Agent</strong></dt><dd class="muted">Only the contacts, deals and analyses assigned to them. No money, settings, team or backups.</dd>
+      <dt><strong>Administrator</strong></dt><dd class="muted">All contacts, deals, properties, rentals and marketing; can assign leads. No money, settings, backups, audit log or stored passwords.</dd>
+      <dt><strong>Transaction coordinator</strong></dt><dd class="muted">Only deals where they're named coordinator: dates, checklists, notes. Can't change commission terms.</dd>
+      <dt><strong>Marketing assistant</strong></dt><dd class="muted">Marketing, content calendar and email blasts to whole groups (opt-outs always respected). Can't open individual contact records.</dd>
+      <dt><strong>Property manager</strong></dt><dd class="muted">Rentals, leases, applications and the renters/landlords tied to them.</dd>
+      <dt><strong>Investment manager</strong></dt><dd class="muted">Deal analyzer and property records. No contacts or agency money.</dd>
+      <dt><strong>Owner / Broker</strong></dt><dd class="muted">Everything.</dd>
     </dl>
     <p class="help">Agents on your team must be licensed and working under your broker, and the hub's rules still apply to them.</p>
     <button class="btn primary">Add</button>
-  </form>
+  </form>{% endif %}
 </div>
 {% endblock %}

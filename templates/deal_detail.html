@@ -6,7 +6,7 @@
     <h1>{{ d.title or (prop.address if prop else 'Untitled deal') }}</h1>
     <div class="muted">{{ SIDE_LABELS.get(d.side, d.side) }}{% if lead %} · <a href="{{ url_for('lead_detail', lead_id=lead.id) }}">{{ lead.first_name }} {{ lead.last_name }}</a>{% endif %}{% if prop %} · <a href="{{ url_for('property_detail', pid=prop.id) }}">{{ prop.address }}</a>{% endif %}</div></div>
   <div class="btn-row">
-    <form class="inline" method="post"><input type="hidden" name="action" value="stage">
+    <form class="inline" method="post">{{ csrf_field() }}<input type="hidden" name="action" value="stage">
       <select name="stage" onchange="this.form.submit()" style="width:auto">{% for k, v in STAGES %}<option value="{{ k }}" {{ 'selected' if d.stage==k }}>{{ v }}</option>{% endfor %}</select></form>
     {% if d.broker_file_url %}<a class="btn" href="{{ d.broker_file_url }}" target="_blank" rel="noopener">Broker file ↗</a>{% endif %}
   </div>
@@ -15,22 +15,22 @@
   <div>
     <div class="card" style="margin-bottom:16px">
       <div class="card-head"><h2>Checklist</h2>
-        <form class="inline" method="post"><input type="hidden" name="action" value="checklist">{% if items %}<input type="hidden" name="replace" value="1"><button class="btn sm" data-confirm="Rebuild the unfinished steps from the template using the current dates?">Rebuild from dates</button>{% else %}<button class="btn sm">Build checklist</button>{% endif %}</form></div>
+        <form class="inline" method="post">{{ csrf_field() }}<input type="hidden" name="action" value="checklist">{% if items %}<input type="hidden" name="replace" value="1"><button class="btn sm" data-confirm="Rebuild the unfinished steps from the template using the current dates?">Rebuild from dates</button>{% else %}<button class="btn sm">Build checklist</button>{% endif %}</form></div>
       {% for it in items %}
         <div class="check-row {{ 'done' if it.done }}">
-          <form class="inline" method="post"><input type="hidden" name="action" value="{{ 'item_undo' if it.done else 'item_done' }}"><input type="hidden" name="item_id" value="{{ it.id }}"><input type="hidden" name="item_title" value="{{ it.title }}">
+          <form class="inline" method="post">{{ csrf_field() }}<input type="hidden" name="action" value="{{ 'item_undo' if it.done else 'item_done' }}"><input type="hidden" name="item_id" value="{{ it.id }}"><input type="hidden" name="item_title" value="{{ it.title }}">
             <button class="tick" title="{{ 'Mark not done' if it.done else 'Mark done' }}">{{ '✓' if it.done else '' }}</button></form>
           <div style="flex:1"><span class="{{ 'muted' if it.done }}" {% if it.done %}style="text-decoration:line-through"{% endif %}>{{ it.title }}</span>
             {% if it.due_date %}<div class="small {{ 'neg' if (not it.done and it.due_date < today) else 'muted' }}">{{ it.due_date|datefmt('%a %b %-d') }}{% if not it.done %} · <a href="{{ gcal_all_day(it.title ~ ' – ' ~ (prop.address if prop else d.title), it.due_date) }}" target="_blank" rel="noopener">calendar</a>{% endif %}</div>{% endif %}</div>
-          <form class="inline" method="post"><input type="hidden" name="action" value="item_delete"><input type="hidden" name="item_id" value="{{ it.id }}"><button class="btn sm" title="Remove">×</button></form>
+          <form class="inline" method="post">{{ csrf_field() }}<input type="hidden" name="action" value="item_delete"><input type="hidden" name="item_id" value="{{ it.id }}"><button class="btn sm" title="Remove">×</button></form>
         </div>
       {% else %}<div class="empty">No checklist yet. It's built automatically when the deal goes under contract.</div>{% endfor %}
-      <form method="post" class="btn-row" style="margin-top:10px"><input type="hidden" name="action" value="item_add">
+      <form method="post" class="btn-row" style="margin-top:10px">{{ csrf_field() }}<input type="hidden" name="action" value="item_add">
         <input type="text" name="title" placeholder="Add a step" style="flex:1"><input type="date" name="due_date" style="width:auto"><button class="btn sm">Add</button></form>
       <p class="help">You get a task 2 days before each step is due, and every step shows on your dashboard.</p>
     </div>
   </div>
-  <form method="post" class="card">
+  <form method="post" class="card">{{ csrf_field() }}
     <input type="hidden" name="action" value="save">
     <h2>Money</h2>
     <dl class="kv" style="margin-bottom:10px">
@@ -41,12 +41,12 @@
       <dt>Tax set-aside ({{ s.tax_set_aside_pct }}%)</dt><dd>{{ (c.net * (s.tax_set_aside_pct|float) / 100)|usd }}</dd>
     </dl>
     <div class="fields">
-      <div class="field"><label>Price</label><input type="text" name="price" value="{{ d.price or '' }}"></div>
-      <div class="field"><label>Commission %</label><input type="text" name="commission_pct" value="{{ d.commission_pct if d.commission_pct is not none else '' }}"></div>
-      <div class="field"><label>…or flat $</label><input type="text" name="commission_flat" value="{{ d.commission_flat or '' }}"></div>
-      <div class="field"><label>Your split %</label><input type="text" name="split_pct" value="{{ d.split_pct if d.split_pct is not none else '' }}"></div>
-      <div class="field"><label>Fees $</label><input type="text" name="fees" value="{{ d.fees or 0 }}"></div>
-      <div class="field"><label>Referral %</label><input type="text" name="referral_pct" value="{{ d.referral_pct or 0 }}"></div>
+      <div class="field"><label>Price</label><input type="text" name="price" {{ 'readonly' if not can('deals.financials') }} value="{{ d.price or '' }}"></div>
+      <div class="field"><label>Commission %</label><input type="text" name="commission_pct" {{ 'readonly' if not can('deals.financials') }} value="{{ d.commission_pct if d.commission_pct is not none else '' }}"></div>
+      <div class="field"><label>…or flat $</label><input type="text" name="commission_flat" {{ 'readonly' if not can('deals.financials') }} value="{{ d.commission_flat or '' }}"></div>
+      <div class="field"><label>Your split %</label><input type="text" name="split_pct" {{ 'readonly' if not can('deals.financials') }} value="{{ d.split_pct if d.split_pct is not none else '' }}"></div>
+      <div class="field"><label>Fees $</label><input type="text" name="fees" {{ 'readonly' if not can('deals.financials') }} value="{{ d.fees or 0 }}"></div>
+      <div class="field"><label>Referral %</label><input type="text" name="referral_pct" {{ 'readonly' if not can('deals.financials') }} value="{{ d.referral_pct or 0 }}"></div>
     </div>
     <h2 style="margin-top:8px">Key dates</h2>
     {% for k, label in DATE_FIELDS %}
@@ -61,7 +61,19 @@
     <div class="field"><label>Link to the broker's transaction file</label><input type="text" name="broker_file_url" value="{{ d.broker_file_url or '' }}" placeholder="https://…"></div>
     <div class="field"><label>Notes</label><textarea name="notes">{{ d.notes or '' }}</textarea></div>
     <div class="btn-row"><button class="btn primary">Save</button>
-      <button class="btn danger" name="delete" value="1" data-confirm="Delete this deal and its checklist?">Delete deal</button></div>
+      {% if can('deals.delete') %}<button class="btn danger" name="delete" value="1" data-confirm="Delete this deal and its checklist?">Delete deal</button>{% endif %}</div>
   </form>
+  {% if can('deals.assign') and team_users %}
+  <form method="post" class="card">{{ csrf_field() }}
+    <input type="hidden" name="action" value="people">
+    <h2>People on this deal</h2>
+    <div class="field"><label>Agent</label><select name="assigned_to"><option value="">Owner</option>
+      {% for u in team_users if u.role in ('agent','assistant','owner') %}<option value="{{ u.id }}" {{ 'selected' if d.assigned_to == u.id }}>{{ u.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Transaction coordinator</label><select name="coordinator_id"><option value="">None</option>
+      {% for u in team_users if u.role in ('tc','assistant') %}<option value="{{ u.id }}" {{ 'selected' if d.coordinator_id == u.id }}>{{ u.name }}</option>{% endfor %}</select>
+      <div class="help">A coordinator sees only the deals they're named on.</div></div>
+    <button class="btn">Save</button>
+  </form>
+  {% endif %}
 </div>
 {% endblock %}

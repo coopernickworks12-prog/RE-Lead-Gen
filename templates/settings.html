@@ -4,7 +4,7 @@
 <div class="page-head"><h1>Settings</h1></div>
 <div class="grid g-side">
 <div>
-<form method="post" class="card">
+<form method="post" class="card">{{ csrf_field() }}
   <input type="hidden" name="action" value="save">
   <input type="hidden" name="full_form" value="1">
 
@@ -118,13 +118,15 @@
     </div>
   </fieldset>
 
-  <fieldset>
-    <legend>{{ 'Login password' if HOSTED else 'App password (optional)' }}</legend>
-    <div class="field"><input type="password" name="app_password" minlength="10" placeholder="{{ '•••••••• set' if s.app_password else ('New password (10+ characters)' if HOSTED else 'Leave blank for no login') }}" autocomplete="new-password">
-      <div class="help">{% if HOSTED %}Change your login password here. Leave blank to keep the current one.{% else %}Turn this on if you ever run the app on a server.{% endif %} The capture forms stay public.</div>
-      {% if s.app_password and not HOSTED %}<label class="check small"><input type="checkbox" name="clear_app_password"> remove password</label>{% endif %}</div>
-    <label class="check"><input type="checkbox" name="require_login" {{ 'checked' if s.login_off != '1' }}> Require login</label>
-    {% if s.login_off == '1' %}<div class="help" style="color:#b42318">Login is off: anyone with this page's link can see and change everything here.</div>{% endif %}
+  <fieldset id="login">
+    <legend>Login</legend>
+    <p class="small">Owner password: <strong>{{ 'set' if owner_pw_set else 'not set' }}</strong>. <a href="{{ url_for('account_password') }}">{{ 'Change password' if owner_pw_set else 'Set a password' }}</a></p>
+    {% if hosted_login %}
+      <div class="help">The online version always requires a login. Sessions end after 12 hours, or 3 hours without activity.</div>
+    {% else %}
+      <label class="check"><input type="checkbox" name="require_login" {{ 'checked' if s.login_off != '1' and owner_pw_set }}> Require login on this computer too</label>
+      <div class="help">Without a login, the app only opens from this computer itself (not from your phone or other devices on your Wi-Fi). The online version always asks for a password.</div>
+    {% endif %}
   </fieldset>
 
   <button class="btn primary">Save settings</button>
@@ -132,12 +134,26 @@
 </div>
 
 <div>
+  {% if secret_errors %}
+  <div class="card" style="margin-bottom:16px;border-color:#b42318">
+    <h2>Stored passwords can't be read</h2>
+    <p class="small">The saved {{ secret_errors|join(', ') }} couldn't be decrypted, usually because SECRET_KEY was changed. Re-enter {{ 'it' if secret_errors|length == 1 else 'them' }} on the left and save. (To change SECRET_KEY without this, see "Rotating the secret key" in the README.)</p>
+  </div>
+  {% endif %}
+  <div class="card" style="margin-bottom:16px">
+    <h2>Security</h2>
+    <div class="btn-row">
+      <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="signout_everywhere"><button class="btn sm" data-confirm="Sign the owner out on every other device?">Sign out everywhere else</button></form>
+      {% if has_previous_key %}<form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="rotate_secrets"><button class="btn sm">Re-encrypt stored passwords</button></form>{% endif %}
+      <a class="btn sm" href="{{ url_for('audit_log') }}">Activity log</a>
+    </div>
+  </div>
   <div class="card" style="margin-bottom:16px">
     <h2>Test your connections</h2>
     <p class="small muted">Sends to your own email / phone. Save settings first.</p>
     <div class="btn-row">
-      <form method="post"><input type="hidden" name="action" value="test_email"><button class="btn sm">Send test email</button></form>
-      <form method="post"><input type="hidden" name="action" value="test_sms"><button class="btn sm">Send test text</button></form>
+      <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="test_email"><button class="btn sm">Send test email</button></form>
+      <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="test_sms"><button class="btn sm">Send test text</button></form>
     </div>
   </div>
 
@@ -155,7 +171,7 @@
     <h2>Do Not Call list</h2>
     <p class="small"><strong>{{ dnc_count }}</strong> numbers loaded. Cold leads on this list get no call tasks.</p>
     <p class="small muted">Download area code 941 (and any others you call) from the National DNC Registry at telemarketing.donotcall.gov. The first five area codes are free. Your brokerage may already have an account. Re-download every 31 days. Florida also keeps its own Do Not Call list; ask your broker whether the brokerage subscribes, and upload it here too.</p>
-    <form method="post" enctype="multipart/form-data">
+    <form method="post" enctype="multipart/form-data">{{ csrf_field() }}
       <input type="hidden" name="action" value="dnc">
       <div class="field"><input type="file" name="dnc_file" accept=".txt,.csv"></div>
       <div class="field"><textarea name="dnc_text" style="min-height:60px" placeholder="Or paste numbers, one per line"></textarea></div>
@@ -168,7 +184,7 @@
     <div class="btn-row">
       <a class="btn sm" href="{{ url_for('backup_zip') }}">Download full backup</a>
       <a class="btn sm" href="{{ url_for('export_csv') }}">Export contacts (CSV)</a>
-      <form method="post"><input type="hidden" name="action" value="rescore"><button class="btn sm">Rescore all contacts</button></form>
+      <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="rescore"><button class="btn sm">Rescore all contacts</button></form>
     </div>
     {% if s.last_backup_at %}<p class="help">Last backup: {{ s.last_backup_at|local }}</p>{% endif %}
     <p class="help" style="margin-top:8px">{% if IS_POSTGRES %}Your data is stored in your private cloud database. Use <a href="{{ url_for('export_csv') }}">Export CSV</a> anytime for a spreadsheet copy.{% else %}Your data is stored in <code>data/outreach.db</code>. Back it up by copying that file.{% endif %}</p>

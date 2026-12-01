@@ -6,3 +6,8 @@ samples/
 start-mac.command
 start-windows.bat
 .vercel/
+tests/
+*.bundle
+requirements-dev.txt
+PROGRESS.md
+.pytest_cache/

@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head"><h1>Import contacts</h1></div>
 <div class="grid g2">
-  <form class="card" method="post" enctype="multipart/form-data">
+  <form class="card" method="post" enctype="multipart/form-data">{{ csrf_field() }}
     <h2>Upload a CSV file</h2>
     <p class="muted small">Any spreadsheet saved as CSV works. You'll match the columns on the next screen, and duplicates are merged automatically.</p>
     <div class="field"><input type="file" name="file" accept=".csv,text/csv" required></div>

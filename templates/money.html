@@ -45,7 +45,7 @@
         {% endfor %}
         {% for i in m.incomes %}
           <tr><td class="small">{{ i.date|datefmt('%b %-d') }}</td><td>{{ i.source or 'Other income' }}<div class="small muted">{{ i.notes }}</div></td><td></td><td>{{ (i.amount_cents / 100)|usd }}</td>
-            <td><form method="post" class="inline"><input type="hidden" name="action" value="del_income"><input type="hidden" name="id" value="{{ i.id }}"><button class="btn sm">×</button></form></td></tr>
+            <td><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="del_income"><input type="hidden" name="id" value="{{ i.id }}"><button class="btn sm">×</button></form></td></tr>
         {% endfor %}
         {% if not m.deals and not m.incomes %}<tr><td colspan="5" class="empty" style="padding:16px">Closed deals show up here automatically.</td></tr>{% endif %}
         </tbody>
@@ -59,7 +59,7 @@
         <tbody>
         {% for e in m.expenses %}
           <tr><td class="small">{{ e.date|datefmt('%b %-d') }}</td><td class="small">{{ e.category }}</td><td class="small">{{ e.vendor }}<div class="muted">{{ e.notes }}</div></td><td>{{ (e.amount_cents / 100)|usd(2) }}</td>
-            <td><form method="post" class="inline"><input type="hidden" name="action" value="del_expense"><input type="hidden" name="id" value="{{ e.id }}"><button class="btn sm">×</button></form></td></tr>
+            <td><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="del_expense"><input type="hidden" name="id" value="{{ e.id }}"><button class="btn sm">×</button></form></td></tr>
         {% else %}<tr><td colspan="5" class="empty" style="padding:16px">No expenses yet.</td></tr>{% endfor %}
         </tbody>
       </table>
@@ -73,7 +73,7 @@
         <tbody>
         {% for x in m.miles %}
           <tr><td class="small">{{ x.date|datefmt('%b %-d') }}</td><td class="small">{{ x.purpose }}</td><td>{{ '%.1f'|format(x.miles) }}</td><td>{{ x.deduction|usd(2) }} <span class="small muted">@ {{ '%g'|format(x.rate * 100) }}¢</span></td>
-            <td><form method="post" class="inline"><input type="hidden" name="action" value="del_mileage"><input type="hidden" name="id" value="{{ x.id }}"><button class="btn sm">×</button></form></td></tr>
+            <td><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="del_mileage"><input type="hidden" name="id" value="{{ x.id }}"><button class="btn sm">×</button></form></td></tr>
         {% else %}<tr><td colspan="5" class="empty" style="padding:16px">No trips logged yet.</td></tr>{% endfor %}
         </tbody>
       </table>
@@ -81,7 +81,7 @@
   </div>
 
   <div>
-    <form method="post" class="card" style="margin-bottom:16px">
+    <form method="post" class="card" style="margin-bottom:16px">{{ csrf_field() }}
       <input type="hidden" name="action" value="expense"><h2>Add expense</h2>
       <div class="fields"><div class="field"><label>Date</label><input type="date" name="date" value="{{ today }}"></div><div class="field"><label>Amount</label><input type="text" name="amount" placeholder="$"></div></div>
       <div class="field"><label>Category</label><select name="category">{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></div>
@@ -89,14 +89,14 @@
       <div class="field"><label>Notes</label><input type="text" name="notes" placeholder="Keep the receipt!"></div>
       <button class="btn primary">Add expense</button>
     </form>
-    <form method="post" class="card" style="margin-bottom:16px">
+    <form method="post" class="card" style="margin-bottom:16px">{{ csrf_field() }}
       <input type="hidden" name="action" value="mileage"><h2>Log a trip</h2>
       <div class="fields"><div class="field"><label>Date</label><input type="date" name="date" value="{{ today }}"></div><div class="field"><label>Miles</label><input type="text" name="miles"></div></div>
       <div class="field"><label>Purpose</label><input type="text" name="purpose" placeholder="Showing at 55 Palm Ave with the Harts"></div>
       <p class="help">Using the IRS rate of {{ '%g'|format(irs_now * 100) }}¢/mile for today. The IRS wants a log with the date, miles and business purpose.</p>
       <button class="btn primary">Log trip</button>
     </form>
-    <form method="post" class="card">
+    <form method="post" class="card">{{ csrf_field() }}
       <input type="hidden" name="action" value="income"><h2>Other income</h2>
       <p class="small muted">Commissions come in automatically from closed deals. Add anything else here (referral checks, bonuses).</p>
       <div class="fields"><div class="field"><label>Date</label><input type="date" name="date" value="{{ today }}"></div><div class="field"><label>Amount to you</label><input type="text" name="amount" placeholder="$"></div></div>

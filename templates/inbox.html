@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Inbox</h1><div class="muted">Replies to your outreach. A reply pauses that lead's automated follow-up so you can take over.</div></div>
-  <form method="post" action="{{ url_for('check_replies_now') }}"><button class="btn primary">Check for replies</button></form>
+  <form method="post" action="{{ url_for('check_replies_now') }}">{{ csrf_field() }}<button class="btn primary">Check for replies</button></form>
 </div>
 <div class="grid g2">
   <div class="card">

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Activity log · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Activity / audit log</h1><div class="muted">Sign-ins, refused access, exports, deletions, setting changes and other sensitive actions. Entries can't be edited or deleted from the app.</div></div></div>
+<form method="get" class="filters btn-row" style="margin-bottom:12px">
+  <select name="action" style="width:auto"><option value="">All events</option>{% for a in actions %}<option value="{{ a }}" {{ 'selected' if a == action }}>{{ a }}</option>{% endfor %}</select>
+  <button class="btn sm">Filter</button>
+</form>
+<div class="card flush">
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>Event</th><th>Details</th><th>IP</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td class="nowrap small">{{ r.created_at|local('%b %-d, %-I:%M:%S %p') }}</td>
+        <td class="small">{{ r.actor }}{% if r.role %}<div class="muted">{{ ROLE_LABELS.get(r.role, r.role) }}</div>{% endif %}</td>
+        <td><code class="small">{{ r.action }}</code>{% if r.entity %}<div class="small muted">{{ r.entity }}{% if r.entity_id %} #{{ r.entity_id }}{% endif %}</div>{% endif %}</td>
+        <td class="small">{{ r.detail }}{% if r.path %}<div class="muted">{{ r.path }}</div>{% endif %}</td>
+        <td class="small muted">{{ r.ip }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty" style="padding:16px">Nothing recorded yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="btn-row" style="margin-top:12px">
+  {% if page > 1 %}<a class="btn sm" href="{{ url_for('audit_log', page=page-1, action=action or None) }}">← Newer</a>{% endif %}
+  {% if more %}<a class="btn sm" href="{{ url_for('audit_log', page=page+1, action=action or None) }}">Older →</a>{% endif %}
+</div>
+{% endblock %}

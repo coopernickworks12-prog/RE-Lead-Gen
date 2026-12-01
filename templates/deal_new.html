@@ -2,7 +2,7 @@
 {% block title %}New deal · Hub{% endblock %}
 {% block content %}
 <div class="page-head"><h1>New deal</h1></div>
-<form method="post" class="card" style="max-width:760px">
+<form method="post" class="card" style="max-width:760px">{{ csrf_field() }}
   <div class="fields">
     <div class="field"><label>Client</label><select name="lead_id"><option value="">(none)</option>
       {% for c in contacts %}<option value="{{ c.id }}" {{ 'selected' if lead and lead.id==c.id }}>{{ (c.first_name ~ ' ' ~ c.last_name)|trim or c.email }} · {{ TYPE_LABELS.get(c.lead_type, c.lead_type) }}</option>{% endfor %}</select></div>

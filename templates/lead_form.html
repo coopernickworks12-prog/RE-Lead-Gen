@@ -5,7 +5,7 @@
   <h1>{{ 'Add a contact' if new else 'Edit contact' }}</h1>
   {% if not new %}<a class="btn" href="{{ url_for('lead_detail', lead_id=lead.id) }}">Cancel</a>{% endif %}
 </div>
-<form method="post" class="card" style="max-width:860px">
+<form method="post" class="card" style="max-width:860px">{{ csrf_field() }}
   <fieldset>
     <legend>Basics</legend>
     <div class="fields">

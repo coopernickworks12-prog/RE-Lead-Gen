@@ -4,7 +4,7 @@
 <div class="page-head"><div><a class="small" href="{{ url_for('marketing') }}">← Marketing</a><h1>Monthly market update</h1>
   <div class="muted">Enter this month's numbers from your MLS or brokerage market report (as your MLS rules allow), and get an email for your database plus a social post.</div></div></div>
 <div class="grid g-side">
-  <form method="post" class="card">
+  <form method="post" class="card">{{ csrf_field() }}
     <div class="fields">
       <div class="field"><label>Month</label><input type="text" name="month" value="{{ form.get('month', month) }}"></div>
       <div class="field"><label>Area</label><input type="text" name="area" value="{{ form.get('area', 'Sarasota County') }}"></div>

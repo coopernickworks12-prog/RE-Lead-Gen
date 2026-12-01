@@ -63,14 +63,15 @@ def add_days(date_str, days):
     return d.isoformat()
 
 
-# ---------------------------------------------------------------- team scoping (Phase 7)
+# ---------------------------------------------------------------- team scoping
+# Thin wrappers kept for older code; the rules live in permissions.py.
 def current_user():
     return getattr(g, "user", None)
 
 
 def role():
-    u = current_user()
-    return u["role"] if u else "owner"
+    import permissions
+    return permissions.current_role()
 
 
 def is_owner():
@@ -78,19 +79,17 @@ def is_owner():
 
 
 def scope(alias="l", col="assigned_to"):
-    """SQL + params limiting rows to the signed-in agent's own contacts/deals.
-    Owners and assistants see everything."""
-    u = current_user()
-    if u and u["role"] == "agent":
-        return f" AND {alias}.{col}=?", [u["id"]]
-    return "", []
+    """SQL + params limiting rows to what the signed-in person may see.
+    alias 'd' means deals; anything else means contacts."""
+    import permissions
+    return permissions.deal_scope(alias) if alias == "d" else permissions.contact_scope(alias)
 
 
 def can_see_lead(lead):
-    u = current_user()
-    if not u or u["role"] != "agent":
-        return True
-    return lead.get("assigned_to") == u["id"]
+    import permissions
+    if not lead:
+        return False
+    return permissions.can_see_contact(g.db, lead.get("id"))
 
 
 def now_iso():

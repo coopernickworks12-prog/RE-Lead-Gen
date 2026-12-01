@@ -18,6 +18,7 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template,
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import channels
+import audit
 import compliance
 import core
 import db
@@ -29,6 +30,8 @@ import phase4_money
 import phase5_marketing
 import phase6_rentals
 import phase7_team
+import permissions
+import security
 import seed
 import web
 from util import (MERGE_FIELD_NAMES, iso, local_day_start_utc, now_utc, parse_iso,
@@ -36,51 +39,37 @@ from util import (MERGE_FIELD_NAMES, iso, local_day_start_utc, now_utc, parse_is
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+if db.HOSTED:
+    # Vercel sits in front of the app and passes on the visitor's real address.
+    # Never trust these headers on your own computer: anyone could fake them.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.jinja_env.globals["temp"] = scoring.label
 app.jinja_env.globals["HOSTED"] = db.HOSTED
 app.jinja_env.globals["IS_POSTGRES"] = db.IS_POSTGRES
 app.jinja_env.globals["TYPE_LABELS"] = core.TYPE_LABELS
 app.jinja_env.globals["roles_of"] = core.roles_of
+app.jinja_env.globals["csrf_token"] = security.csrf_token
+app.jinja_env.globals["can"] = permissions.can
+app.jinja_env.globals["ROLE_LABELS"] = permissions.ROLE_LABELS
 app.config.update(
-    PERMANENT_SESSION_LIFETIME=dt.timedelta(hours=12),
+    PERMANENT_SESSION_LIFETIME=dt.timedelta(hours=security.SESSION_ABSOLUTE_HOURS),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     MAX_CONTENT_LENGTH=4 * 1024 * 1024,
 )
 if db.HOSTED:
-    app.config.update(SESSION_COOKIE_SECURE=True)
+    # "__Host-" cookies can only be set over HTTPS by this exact site.
+    app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_NAME="__Host-hub")
 
-PUBLIC_ENDPOINTS = {"login", "capture", "static", "cron", "open_house_signin", "open_house_qr"}
+
+@app.template_global()
+def csrf_field():
+    from markupsafe import Markup
+    return Markup(f'<input type="hidden" name="csrf_token" value="{security.csrf_token()}">')
+
+
 SETUP_ERROR = None
-MAX_FAILED_LOGINS = 8  # per 15 minutes, per IP
-
-
-def password_ok(typed):
-    """Check the dashboard password: the one set in Settings (stored as a hash),
-    or ADMIN_PASSWORD from the hosting environment."""
-    stored = g.s.get("app_password") or ""
-    if stored:
-        if stored.startswith(("pbkdf2:", "scrypt:")):
-            return check_password_hash(stored, typed)
-        return secrets.compare_digest(typed.encode(), stored.encode())  # older plain value
-    env = os.environ.get("ADMIN_PASSWORD", "")
-    return bool(env) and secrets.compare_digest(typed.encode(), env.encode())
-
-
-def password_required():
-    if g.s.get("app_password") or os.environ.get("ADMIN_PASSWORD"):
-        return True
-    return g.db.execute("SELECT 1 FROM users WHERE active=1").fetchone() is not None
-
-
-def _same_origin():
-    """Block form posts that come from another website (CSRF protection)."""
-    origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
-    if not origin:
-        return True
-    from urllib.parse import urlparse
-    return urlparse(origin).netloc == request.host
+CONFIG_WARNINGS = []
 
 
 # ---------------------------------------------------------------- request plumbing
@@ -92,45 +81,63 @@ def before():
         if request.endpoint == "static":
             return None
         return render_template("setup_needed.html", error=SETUP_ERROR), 503
-    if request.method == "POST" and request.endpoint != "cron" and not _same_origin():
-        abort(403)
     g.db = db.connect()
     g.s = db.get_settings(g.db)
-    phase7_team.load_user()
-    if request.endpoint in PUBLIC_ENDPOINTS:
+    security.load_principal(g.db, g.s)
+    ep = request.endpoint
+    if request.method not in ("GET", "HEAD", "OPTIONS") and ep not in security.CSRF_EXEMPT:
+        if not security.same_origin() or not security.csrf_ok():
+            audit.log("security.csrf_failed", detail=f"{request.method} {request.path}")
+            return render_template("csrf_failed.html", back=security.back(url_for("dashboard"))), 400
+    if ep is None or ep in permissions.PUBLIC_ENDPOINTS:
         return None
-    if g.s.get("login_off") == "1" and not g.user:
-        return None  # login turned off in Settings: everyone is treated as the owner
-    if session.get("ok") or g.user:
-        if not phase7_team.allowed(request.endpoint, request.method):
-            abort(403)
-        return None
-    if password_required():
-        return redirect(url_for("login", next=request.path))
-    if db.HOSTED:  # never leave a hosted dashboard open to the internet
-        return render_template("setup_needed.html", error="no_password"), 503
+    if not security.is_authenticated():
+        if security.local_bypass_allowed(g.s):
+            g.owner_session = True  # running on your own computer without a login
+            g.local_bypass = True
+        elif security.owner_password_configured(g.s) or g.db.execute("SELECT 1 FROM users WHERE active=1").fetchone():
+            if request.method in ("GET", "HEAD"):
+                return redirect(url_for("login", next=request.full_path.rstrip("?")))
+            return redirect(url_for("login"))
+        elif security.is_hosted():  # never leave a hosted dashboard open to the internet
+            return render_template("setup_needed.html", error="no_password"), 503
+        else:
+            # Your own computer, reached from another device: set a password first.
+            return render_template("setup_needed.html", error="local_remote"), 403
+    if session.get("must_change_pw") and ep not in ("account_password", "logout"):
+        flash("Your password is too weak for an app that holds client information. Choose a new one to continue.", "error")
+        return redirect(url_for("account_password"))
+    if not permissions.endpoint_allowed(ep, request.method):
+        audit.log("access.denied", detail=f"{request.method} {request.path}")
+        return security.forbidden_page()
+    return None
 
 
 @app.after_request
 def security_headers(resp):
-    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-    resp.headers.setdefault("Referrer-Policy", "same-origin")
-    return resp
+    return security.add_security_headers(resp)
 
 
 @app.teardown_request
 def teardown(exc):
     conn = g.pop("db", None)
     if conn is not None:
+        try:
+            conn.rollback()  # anything the page didn't save on purpose is discarded
+            audit.flush(conn)
+        except Exception:  # noqa: BLE001
+            app.logger.exception("could not write audit events")
         conn.close()
 
 
 @app.context_processor
 def inject():
-    open_tasks = g.db.execute(
-        "SELECT COUNT(*) FROM tasks WHERE done=0 AND due_at<=?", (iso(now_utc()),)
-    ).fetchone()[0] if hasattr(g, "db") else 0
+    open_tasks = 0
+    if hasattr(g, "db") and permissions.can("contacts.view") if permissions.current_role() else False:
+        sc, sp = permissions.contact_scope("l")
+        open_tasks = g.db.execute(
+            f"SELECT COUNT(*) FROM tasks t JOIN leads l ON l.id=t.lead_id WHERE t.done=0 AND t.due_at<=?{sc}",
+            (iso(now_utc()), *sp)).fetchone()[0]
     setup_missing = []
     s = getattr(g, "s", {})
     if s:
@@ -148,6 +155,9 @@ def inject():
         "open_task_count": open_tasks,
         "setup_missing": setup_missing,
         "outreach_allowed": compliance.outreach_allowed(s) if s else False,
+        "my_role": permissions.current_role(),
+        "local_no_login": getattr(g, "local_bypass", False),
+        "config_warnings": CONFIG_WARNINGS,
         "temp": scoring.label,
         "roles_of": core.roles_of,
     }
@@ -217,44 +227,104 @@ def local_today():
 # ---------------------------------------------------------------- login
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    if g.s.get("login_off") == "1" and request.method == "GET":
+    if security.is_authenticated() and request.method == "GET":
         return redirect(url_for("dashboard"))
+    if request.method == "GET" and not security.is_hosted() and security.local_bypass_allowed(g.s):
+        return redirect(url_for("dashboard"))  # no login on this computer
     if request.method == "POST":
         ip = request.remote_addr or "?"
+        email = request.form.get("email", "").strip().lower()[:200]
+        account = email or "owner"
         since = iso(now_utc() - dt.timedelta(minutes=15))
-        fails = g.db.execute("SELECT COUNT(*) FROM login_attempts WHERE ip=? AND ok=0 AND created_at>=?",
-                             (ip, since)).fetchone()[0]
-        if fails >= MAX_FAILED_LOGINS:
+        ip_fails = g.db.execute("SELECT COUNT(*) FROM login_attempts WHERE ip=? AND ok=0 AND created_at>=?",
+                                (ip, since)).fetchone()[0]
+        acct_fails = g.db.execute("SELECT COUNT(*) FROM login_attempts WHERE account=? AND ok=0 AND created_at>=?",
+                                  (account, since)).fetchone()[0]
+        if ip_fails >= security.MAX_FAILED_PER_IP or acct_fails >= security.MAX_FAILED_PER_ACCOUNT:
+            audit.log("login.locked", detail=f"account {account}")
             flash("Too many wrong passwords. Wait 15 minutes and try again.", "error")
             return render_template("login.html"), 429
-        email = request.form.get("email", "").strip().lower()
-        uid = None
+        typed = request.form.get("password", "")
+        user = None
         if email:
-            u = g.db.execute("SELECT * FROM users WHERE email=? AND active=1", (email,)).fetchone()
-            good = bool(u) and check_password_hash(u["password_hash"], request.form.get("password", ""))
-            uid = u["id"] if good else None
+            u = g.db.execute("SELECT * FROM users WHERE lower(email)=? AND active=1", (email,)).fetchone()
+            good = bool(u) and check_password_hash(u["password_hash"], typed)
+            user = dict(u) if good else None
+            if not u:
+                check_password_hash(generate_password_hash("x"), typed)  # same timing either way
         else:
-            good = password_ok(request.form.get("password", ""))
-        g.db.execute("INSERT INTO login_attempts(ip, ok, created_at) VALUES(?,?,?)", (ip, 1 if good else 0, iso(now_utc())))
+            good = security.check_owner_password(g.s, typed)
+        g.db.execute("INSERT INTO login_attempts(ip, ok, account, created_at) VALUES(?,?,?,?)",
+                     (ip, 1 if good else 0, account, iso(now_utc())))
         g.db.execute("DELETE FROM login_attempts WHERE created_at<?", (iso(now_utc() - dt.timedelta(days=7)),))
         commit()
         if good:
-            session.clear()
-            session.permanent = True
-            if uid:
-                session["uid"] = uid
-            else:
-                session["ok"] = True
+            weak = security.password_problem(typed, (user or {}).get("name", ""), email) is not None
+            security.start_session(g.s, user=user, weak_password=weak)
+            g.user = {k: v for k, v in user.items() if k != "password_hash"} if user else None
+            g.owner_session = not user
+            audit.log("login.success")
+            if weak:
+                return redirect(url_for("account_password"))
             nxt = request.args.get("next") or "/"
-            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
-        flash("Wrong password.", "error")
+            return redirect(nxt if security.is_safe_path(nxt) else "/")
+        audit.log("login.failed", detail=f"account {account}")
+        flash("Wrong email or password.", "error")
     return render_template("login.html")
 
 
-@app.route("/logout")
+@app.route("/logout", methods=["GET", "POST"])
 def logout():
-    session.clear()
-    return redirect(url_for("login"))
+    if request.method == "POST":
+        if security.is_authenticated():
+            audit.log("logout")
+        session.clear()
+        return redirect(url_for("login"))
+    # A plain link can't sign you out (another site could trigger it); show a button instead.
+    return render_template("logout.html")
+
+
+@app.route("/account/password", methods=["GET", "POST"])
+def account_password():
+    forced = bool(session.get("must_change_pw"))
+    u = g.user
+    if request.method == "POST":
+        current, new, again = (request.form.get(k, "") for k in ("current", "new", "again"))
+        if getattr(g, "local_bypass", False) and not security.owner_password_configured(g.s):
+            current_ok = True  # first password on this computer
+        elif u:
+            row = g.db.execute("SELECT password_hash FROM users WHERE id=?", (u["id"],)).fetchone()
+            current_ok = bool(row) and check_password_hash(row["password_hash"], current)
+        else:
+            current_ok = security.check_owner_password(g.s, current)
+        problem = security.password_problem(new, (u or {}).get("name", "") or g.s.get("agent_name", ""),
+                                            (u or {}).get("email", "") or g.s.get("agent_email", ""))
+        if not current_ok:
+            flash("Your current password isn't right.", "error")
+        elif new != again:
+            flash("The two new passwords don't match.", "error")
+        elif problem:
+            flash(problem, "error")
+        elif new == current:
+            flash("Choose a password different from the current one.", "error")
+        else:
+            h = generate_password_hash(new)
+            if u:
+                g.db.execute("UPDATE users SET password_hash=? WHERE id=?", (h, u["id"]))
+                session["pwfp"] = security.password_fingerprint(h)  # stay signed in here only
+            else:
+                sv = str(int(g.s.get("session_version") or "1") + 1)
+                db.set_settings(g.db, {"app_password": h, "session_version": sv})
+                if not getattr(g, "local_bypass", False):
+                    session["sv"] = sv
+            commit()
+            session.pop("must_change_pw", None)
+            audit.log("password.changed", detail="other sessions signed out")
+            flash("Password changed. Any other devices signed in with the old password have been signed out.", "ok")
+            return redirect(url_for("dashboard"))
+    return render_template("account_password.html", forced=forced,
+                           first_local=getattr(g, "local_bypass", False) and not security.owner_password_configured(g.s),
+                           min_len=security.MIN_PASSWORD_LENGTH)
 
 
 # ---------------------------------------------------------------- dashboard
@@ -266,7 +336,7 @@ def dashboard():
             engine.run_cycle(max_seconds=20, min_gap_minutes=10)
         except Exception as e:  # noqa: BLE001
             app.logger.exception("catch-up run failed")
-            flash(f"Background follow-up run hit an error: {e}", "error")
+            flash("The background follow-up run hit an error. It will try again on the next run.", "error")
     else:
         engine.run_nurture()
     g.s = db.get_settings(g.db)
@@ -319,17 +389,21 @@ def dashboard():
         except ValueError:
             return default
 
-    calls = c.execute("SELECT COUNT(*) FROM activities WHERE kind='call' AND created_at>=?", (week_start_s,)).fetchone()[0]
-    talked = c.execute("SELECT COUNT(*) FROM activities WHERE kind='call' AND detail LIKE 'Call: Talked%' AND created_at>=?",
-                       (week_start_s,)).fetchone()[0]
-    replied = c.execute("SELECT COUNT(DISTINCT lead_id) FROM messages WHERE direction='in' AND created_at>=?",
-                        (week_start_s,)).fetchone()[0]
-    appts_set = c.execute("SELECT COUNT(*) FROM appointments WHERE created_at>=?", (week_start_s,)).fetchone()[0]
+    # Counts only cover contacts this person can see.
+    calls = c.execute(f"SELECT COUNT(*) FROM activities x JOIN leads l ON l.id=x.lead_id WHERE x.kind='call' AND x.created_at>=? {sc}",
+                      (week_start_s, *sp)).fetchone()[0]
+    talked = c.execute(f"SELECT COUNT(*) FROM activities x JOIN leads l ON l.id=x.lead_id WHERE x.kind='call' "
+                       f"AND x.detail LIKE 'Call: Talked%' AND x.created_at>=? {sc}", (week_start_s, *sp)).fetchone()[0]
+    replied = c.execute(f"SELECT COUNT(DISTINCT m.lead_id) FROM messages m JOIN leads l ON l.id=m.lead_id "
+                        f"WHERE m.direction='in' AND m.created_at>=? {sc}", (week_start_s, *sp)).fetchone()[0]
+    appts_set = c.execute(f"SELECT COUNT(*) FROM appointments a JOIN leads l ON l.id=a.lead_id WHERE a.created_at>=? {sc}",
+                          (week_start_s, *sp)).fetchone()[0]
     week_end_date = (today + dt.timedelta(days=6 - today.weekday())).isoformat()
     week_start_date = (today - dt.timedelta(days=today.weekday())).isoformat()
     ohs = c.execute("SELECT COUNT(*) FROM open_houses WHERE date>=? AND date<=?", (week_start_date, week_end_date)).fetchone()[0]
-    new_week = c.execute("SELECT COUNT(*) FROM leads WHERE created_at>=?", (week_start_s,)).fetchone()[0]
-    analyses_week = c.execute("SELECT COUNT(*) FROM analyses WHERE created_at>=?", (week_start_s,)).fetchone()[0]
+    new_week = c.execute(f"SELECT COUNT(*) FROM leads l WHERE created_at>=? {sc}", (week_start_s, *sp)).fetchone()[0]
+    asc, asp = permissions.analysis_scope("a")
+    analyses_week = c.execute(f"SELECT COUNT(*) FROM analyses a WHERE created_at>=? {asc}", (week_start_s, *asp)).fetchone()[0]
     goals = [
         {"label": "Calls made", "done": calls, "goal": goal("goal_calls", 50)},
         {"label": "Conversations", "done": talked + replied, "goal": goal("goal_conversations", 15)},
@@ -339,15 +413,15 @@ def dashboard():
         {"label": "Deal analyses", "done": analyses_week, "goal": goal("goal_analyses", 3)},
     ]
     stats = {
-        "total": c.execute("SELECT COUNT(*) FROM leads").fetchone()[0],
-        "hot": c.execute("SELECT COUNT(*) FROM leads WHERE score>=70 AND status NOT IN ('dead','closed') AND do_not_contact=0").fetchone()[0],
-        "in_sequence": c.execute("SELECT COUNT(*) FROM leads WHERE next_action_at IS NOT NULL").fetchone()[0],
+        "total": c.execute(f"SELECT COUNT(*) FROM leads l WHERE 1=1 {sc}", sp).fetchone()[0],
+        "hot": c.execute(f"SELECT COUNT(*) FROM leads l WHERE score>=70 AND status NOT IN ('dead','closed') AND do_not_contact=0 {sc}", sp).fetchone()[0],
+        "in_sequence": c.execute(f"SELECT COUNT(*) FROM leads l WHERE next_action_at IS NOT NULL {sc}", sp).fetchone()[0],
         "emails_today": engine.sent_today(c, g.s, "email"),
         "sms_today": engine.sent_today(c, g.s, "sms"),
     }
-    by_type = {r[0]: r[1] for r in c.execute("SELECT lead_type, COUNT(*) FROM leads GROUP BY lead_type").fetchall()}
+    by_type = {r[0]: r[1] for r in c.execute(f"SELECT lead_type, COUNT(*) FROM leads l WHERE 1=1 {sc} GROUP BY lead_type", sp).fetchall()}
     last_backup = parse_iso(g.s.get("last_backup_at"))
-    backup_due = stats["total"] > 0 and (not last_backup or now - last_backup > dt.timedelta(days=7))
+    backup_due = permissions.can("backups.download") and stats["total"] > 0 and (not last_backup or now - last_backup > dt.timedelta(days=7))
     hour = now.astimezone(tz).hour
     greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
     return render_template("dashboard.html", stats=stats, tasks=tasks, follow_ups=follow_ups, appts=appts,
@@ -365,7 +439,7 @@ def run_now():
         flash(f"{bulk} queued email(s) from your email blasts went out.", "ok")
     if r.get("busy"):
         flash("A follow-up run is already in progress. Try again in a minute.", "error")
-        return redirect(request.referrer or url_for("dashboard"))
+        return redirect(security.back(url_for("dashboard")))
     done = r.get("sent", 0) + r.get("dry_run", 0)
     parts = [f"{done} message{'s' if done != 1 else ''} {'previewed' if g.s.get('dry_run') == '1' else 'sent'}"]
     if r.get("task"):
@@ -381,14 +455,14 @@ def run_now():
     if r.get("more"):
         parts.append("more are due; click again or they'll go out on the next run")
     flash("Follow-ups run: " + ", ".join(parts) + ".", "error" if r.get("failed") else "ok")
-    return redirect(request.referrer or url_for("dashboard"))
+    return redirect(security.back(url_for("dashboard")))
 
 
 @app.post("/check-replies")
 def check_replies_now():
     if not channels.email_configured(g.s) and not channels.sms_configured(g.s):
         flash("Connect your email or Twilio in Settings first, then I can check for replies.", "error")
-        return redirect(request.referrer or url_for("dashboard"))
+        return redirect(security.back(url_for("dashboard")))
     r = engine.check_replies()
     msg = f"Found {r['replies']} new repl{'y' if r['replies'] == 1 else 'ies'}"
     if r["opt_outs"]:
@@ -396,7 +470,7 @@ def check_replies_now():
     flash(msg + ".", "ok")
     for e in r["errors"]:
         flash(e, "error")
-    return redirect(request.referrer or url_for("dashboard"))
+    return redirect(security.back(url_for("dashboard")))
 
 
 # ---------------------------------------------------------------- leads
@@ -455,44 +529,75 @@ def leads():
 
 @app.post("/leads/bulk")
 def leads_bulk():
-    ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
+    ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()][:2000]
     action = request.form.get("action") or ""
-    if web.role() == "agent":  # agents can only act on their own contacts
-        mine = {r[0] for r in g.db.execute("SELECT id FROM leads WHERE assigned_to=?", (g.user["id"],)).fetchall()}
-        ids = [i for i in ids if i in mine]
+    if ids:  # only contacts this person can see; anything else in the form is ignored
+        sc, sp = permissions.contact_scope("l")
+        marks = ",".join("?" for _ in ids)
+        ids = [r[0] for r in g.db.execute(f"SELECT l.id FROM leads l WHERE l.id IN ({marks}){sc}", (*ids, *sp)).fetchall()]
     if not ids:
         flash("Select at least one contact first.", "error")
-        return redirect(request.referrer or url_for("leads"))
+        return redirect(security.back(url_for("leads")))
+    if action == "delete" and not permissions.can("contacts.delete"):
+        security.deny()
+    if action.startswith("assign:") and not permissions.can("contacts.assign"):
+        security.deny()
+    uid = None
+    if action.startswith("assign:"):
+        target = action[7:]
+        uid = int(target) if target.isdigit() else None
+        if uid and not g.db.execute("SELECT 1 FROM users WHERE id=? AND active=1", (uid,)).fetchone():
+            flash("That team member isn't active.", "error")
+            return redirect(security.back(url_for("leads")))
     n = 0
     for lid in ids:
         if action == "auto_enroll":
             n += 1 if core.enroll(g.db, g.s, lid) else 0
-        elif action.startswith("seq:"):
+        elif action.startswith("seq:") and action[4:].isdigit():
             n += 1 if core.enroll(g.db, g.s, lid, int(action[4:])) else 0
         elif action == "stop":
             core.stop_sequence(g.db, lid)
             n += 1
-        elif action.startswith("status:"):
+        elif action.startswith("status:") and action[7:] in core.STATUS_LABELS:
             core.set_status(g.db, lid, action[7:])
             n += 1
-        elif action.startswith("assign:") and web.role() != "agent":
-            target = action[7:]
-            uid = int(target) if target.isdigit() else None
+        elif action.startswith("assign:"):
             g.db.execute("UPDATE leads SET assigned_to=? WHERE id=?", (uid, lid))
             g.db.execute("UPDATE tasks SET assigned_to=? WHERE lead_id=? AND done=0", (uid, lid))
             n += 1
-        elif action == "delete" and web.role() == "agent":
-            continue
-        elif action.startswith("role:"):
+        elif action.startswith("role:") and action[5:] in core.TYPE_LABELS:
             lead = core.get_lead(g.db, lid)
             core.update_lead(g.db, lid, {"roles": core.roles_of(lead) + [action[5:]]})
             n += 1
         elif action == "delete":
             g.db.execute("DELETE FROM leads WHERE id=?", (lid,))
             n += 1
+    if action == "delete" or action.startswith("assign:"):
+        audit.log("contacts.bulk_" + action.split(":")[0], entity="lead",
+                  detail=f"{n} contact(s): ids {', '.join(map(str, ids[:50]))}" + (f"; to user {uid}" if action.startswith("assign:") else ""))
     commit()
     flash(f"Updated {n} contact(s).", "ok")
-    return redirect(request.referrer or url_for("leads"))
+    return redirect(security.back(url_for("leads")))
+
+
+def _claim_new_lead(lead_id):
+    """Contacts created by someone who only sees their own records are assigned to them."""
+    if not permissions.sees_all_contacts() and permissions.current_user_id():
+        uid = permissions.current_user_id()
+        g.db.execute("UPDATE leads SET assigned_to=? WHERE id=? AND assigned_to IS NULL", (uid, lead_id))
+        g.db.execute("UPDATE tasks SET assigned_to=? WHERE lead_id=? AND assigned_to IS NULL", (uid, lead_id))
+
+
+def _hidden_duplicate(data):
+    """For people who don't see every contact: an existing contact (matched by
+    email, phone or address) that belongs to someone else. Merging into it would
+    change a record they're not allowed to see."""
+    if permissions.sees_all_contacts():
+        return None
+    dup = core.find_duplicate(g.db, core.clean_lead_data(dict(data)))
+    if dup and not permissions.can_see_contact(g.db, dup):
+        return dup
+    return None
 
 
 def _form_lead_data():
@@ -510,9 +615,13 @@ def lead_new():
         if not request.form.get("inbound"):
             data.pop("inbound", None)  # let the lead source decide
         dnc_all = data.pop("do_not_contact", "0") == "1"
+        if _hidden_duplicate(data):
+            flash("A contact with that email, phone or address already exists and is assigned to someone else. "
+                  "Ask the owner to assign it to you.", "error")
+            return render_template("lead_form.html", lead={**data, "roles": ",".join(data.get("roles") or [])}, new=True)
         lead_id, created = core.upsert_lead(g.db, data)
-        if created and g.user and g.user["role"] == "agent":
-            g.db.execute("UPDATE leads SET assigned_to=? WHERE id=?", (g.user["id"], lead_id))
+        if created:
+            _claim_new_lead(lead_id)
         if data.get("sms_consent") == "1":
             g.db.execute("UPDATE leads SET consent_text=? WHERE id=? AND consent_text=''",
                          ("Recorded manually by agent: " + (request.form.get("consent_note") or "consent on file"), lead_id))
@@ -540,7 +649,7 @@ def lead_detail(lead_id):
     if not lead:
         abort(404)
     if not web.can_see_lead(lead):
-        abort(403)
+        security.deny()
     timeline = []
     for m in g.db.execute("SELECT * FROM messages WHERE lead_id=?", (lead_id,)).fetchall():
         timeline.append({"type": "msg", "at": m["created_at"], **dict(m)})
@@ -567,8 +676,9 @@ def lead_detail(lead_id):
     if lead.get("open_house_id"):
         open_house = g.db.execute("SELECT * FROM open_houses WHERE id=?", (lead["open_house_id"],)).fetchone()
     deals = [dict(r, c=phase3_pipeline.commission(dict(r))) for r in g.db.execute(
-        "SELECT d.*, p.address FROM deals d LEFT JOIN properties p ON p.id=d.property_id WHERE d.lead_id=? ORDER BY d.created_at DESC",
-        (lead_id,)).fetchall()]
+        "SELECT d.*, p.address FROM deals d LEFT JOIN properties p ON p.id=d.property_id WHERE d.lead_id=?"
+        + permissions.deal_scope("d")[0] + " ORDER BY d.created_at DESC",
+        (lead_id, *permissions.deal_scope("d")[1])).fetchall()]
     assignee = g.db.execute("SELECT name FROM users WHERE id=?", (lead["assigned_to"],)).fetchone() if lead.get("assigned_to") else None
     return render_template("lead_detail.html", lead=lead, timeline=timeline, tasks=tasks, appts=appts, seqs=seqs,
                            deals=deals, assignee=assignee["name"] if assignee else None,
@@ -584,7 +694,7 @@ def lead_edit(lead_id):
     if not lead:
         abort(404)
     if not web.can_see_lead(lead):
-        abort(403)
+        security.deny()
     if request.method == "POST":
         data = _form_lead_data()
         clean = core.clean_lead_data(data)
@@ -617,19 +727,24 @@ def lead_action(lead_id):
     if not lead:
         abort(404)
     if not web.can_see_lead(lead):
-        abort(403)
+        security.deny()
     a = request.form.get("action")
-    if a == "assign" and web.role() != "agent":
+    needs = {"assign": "contacts.assign", "delete": "contacts.delete", "send": "messages.send",
+             "note": "contacts.note", "call_log": "contacts.note"}.get(a, "contacts.edit")
+    if not permissions.can(needs):
+        security.deny()
+    if a == "assign":
         uid = request.form.get("assigned_to", "")
         uid = int(uid) if uid.isdigit() else None
+        if uid and not g.db.execute("SELECT 1 FROM users WHERE id=? AND active=1", (uid,)).fetchone():
+            abort(400)
+        audit.log("contact.assigned", entity="lead", entity_id=lead_id, detail=f"to user {uid or 'owner'}")
         g.db.execute("UPDATE leads SET assigned_to=? WHERE id=?", (uid, lead_id))
         g.db.execute("UPDATE tasks SET assigned_to=? WHERE lead_id=? AND done=0", (uid, lead_id))
         who = g.db.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone() if uid else None
         core.log(g.db, lead_id, "assigned", f"Assigned to {who['name'] if who else 'owner'}")
         commit()
         return redirect(url_for("lead_detail", lead_id=lead_id))
-    if a == "delete" and web.role() == "agent":
-        abort(403)
     if a == "status":
         core.set_status(g.db, lead_id, request.form.get("status"))
     elif a == "note":
@@ -689,6 +804,7 @@ def lead_action(lead_id):
         core.log(g.db, lead_id, "opt_out", "Marked as opted out of texts")
     elif a == "do_not_contact":
         core.set_do_not_contact(g.db, lead_id, "Marked do not contact")
+        audit.log("contact.do_not_contact", entity="lead", entity_id=lead_id)
     elif a == "appointment":
         when = request.form.get("when", "")
         try:
@@ -717,7 +833,10 @@ def lead_action(lead_id):
             flash("Not sent. Check these words for fair housing: " + "; ".join(f"“{f['phrase']}” ({f['why']})" for f in flags)
                   + ". If they're fine in context, tick “I've reviewed” and send again.", "error")
             return redirect(url_for("lead_detail", lead_id=lead_id))
+        if ch not in ("email", "sms"):
+            abort(400)
         status, detail = engine.send_to_lead(g.db, g.s, lead, ch, subject, body, enforce_limits=False, automated=False)
+        audit.log("message.manual_" + status, entity="lead", entity_id=lead_id, detail=f"channel {ch}")
         if status in ("sent", "dry_run"):
             flash("Sent." if status == "sent" else "Dry-run mode is on, so this was saved as a preview and not actually sent.", "ok")
         elif status == "deferred":
@@ -726,6 +845,8 @@ def lead_action(lead_id):
             flash(f"Not sent: {detail}.", "error")
     elif a == "delete":
         g.db.execute("DELETE FROM leads WHERE id=?", (lead_id,))
+        audit.log("contact.deleted", entity="lead", entity_id=lead_id,
+                  detail=f"{lead.get('first_name', '')} {lead.get('last_name', '')}".strip())
         commit()
         flash("Contact deleted.", "ok")
         return redirect(url_for("leads"))
@@ -739,13 +860,21 @@ def appointment_update(appt_id):
     a = g.db.execute("SELECT * FROM appointments WHERE id=?", (appt_id,)).fetchone()
     if not a:
         abort(404)
+    if a["lead_id"]:
+        allowed = permissions.can_see_contact(g.db, a["lead_id"])
+    elif a["property_id"]:
+        allowed = permissions.can("rentals.edit") and permissions.can_see_property(g.db, a["property_id"])
+    else:
+        allowed = permissions.sees_all_contacts()
+    if not allowed:
+        security.deny()
     st = request.form.get("status")
     if st in ("done", "cancelled", "no_show", "scheduled"):
         g.db.execute("UPDATE appointments SET status=? WHERE id=?", (st, appt_id))
         if a["lead_id"]:
             core.log(g.db, a["lead_id"], "appointment", f"Appointment {st.replace('_', ' ')}: {a['title']}")
         commit()
-    return redirect(request.referrer or url_for("dashboard"))
+    return redirect(security.back(url_for("dashboard")))
 
 
 @app.template_global()
@@ -777,8 +906,12 @@ def export_csv():
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(EXPORT_COLS)
-    for r in g.db.execute(f"SELECT {', '.join(EXPORT_COLS)} FROM leads ORDER BY id").fetchall():
-        w.writerow([(r[c] or "").replace(",", ";").strip(";") if c == "roles" else r[c] for c in EXPORT_COLS])
+    sc, sp = permissions.contact_scope("l")
+    n = 0
+    for r in g.db.execute(f"SELECT {', '.join('l.' + c for c in EXPORT_COLS)} FROM leads l WHERE 1=1 {sc} ORDER BY l.id", sp).fetchall():
+        w.writerow([security.csv_safe((r[c] or "").replace(",", ";").strip(";") if c == "roles" else r[c]) for c in EXPORT_COLS])
+        n += 1
+    audit.log("export.contacts", detail=f"{n} contacts")
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=contacts.csv"})
 
@@ -786,7 +919,9 @@ def export_csv():
 BACKUP_TABLES = ["leads", "messages", "activities", "tasks", "appointments", "open_houses",
                  "sequences", "sequence_steps", "dnc_numbers", "properties", "analyses", "deals", "deal_items",
                  "incomes", "expenses", "mileage", "content_items", "broadcasts", "broadcast_recipients",
-                 "applications", "leases"]
+                 "applications", "leases", "users", "audit_events"]
+# Passwords never leave the database, not even hashed.
+BACKUP_QUERIES = {"users": "SELECT id, name, email, role, active, created_at FROM users"}
 
 
 @app.route("/backup.zip")
@@ -797,21 +932,24 @@ def backup_zip():
     mem = io.BytesIO()
     with zipfile.ZipFile(mem, "w", zipfile.ZIP_DEFLATED) as z:
         for t in BACKUP_TABLES:
-            cur = g.db.execute(f"SELECT * FROM {t}")
+            cur = g.db.execute(BACKUP_QUERIES.get(t, f"SELECT * FROM {t}"))
             rows = cur.fetchall()
             buf = io.StringIO()
             w = csv.writer(buf)
             if rows:
                 w.writerow(list(rows[0].keys()))
                 for r in rows:
-                    w.writerow(list(r))
+                    w.writerow([security.csv_safe(v) for v in r])
             z.writestr(f"{t}.csv", buf.getvalue())
-        safe = {k: v for k, v in g.s.items() if k not in ("smtp_pass", "imap_pass", "twilio_token", "app_password", "secret_key")}
+        safe = {k: v for k, v in g.s.items()
+                if k not in ("smtp_pass", "imap_pass", "twilio_token", "app_password", "secret_key", "session_version")
+                and not k.startswith("_")}
         z.writestr("settings.csv", "key,value\n" + "".join(f'"{k}","{str(v).replace(chr(34), chr(39))}"\n' for k, v in sorted(safe.items())))
         z.writestr("README.txt", "Backup of your real estate hub, made " + iso(now_utc()) +
                    ".\nEach .csv file opens in Excel or Google Sheets. contacts are in leads.csv.\n"
                    "Passwords are not included; you'll re-enter them in Settings if you ever restore.\n")
     db.set_settings(g.db, {"last_backup_at": iso(now_utc())})
+    audit.log("backup.downloaded")
     name = f"hub-backup-{local_today().isoformat()}.zip"
     return Response(mem.getvalue(), mimetype="application/zip",
                     headers={"Content-Disposition": f"attachment; filename={name}"})
@@ -843,6 +981,7 @@ FIELD_GUESSES = {
     "home_anniversary": ["homeanniversary", "closingdate", "closedate", "purchasedate", "lastsaledate", "saledate"],
 }
 IMPORT_FIELDS = list(FIELD_GUESSES)
+MAX_IMPORT_ROWS = 20000
 
 
 def _norm(h):
@@ -873,9 +1012,24 @@ def import_leads():
         if not f or not f.filename:
             flash("Choose a CSV file to upload.", "error")
             return redirect(url_for("import_leads"))
+        if not f.filename.lower().endswith((".csv", ".txt")):
+            flash("Upload a .csv file (in Excel: File → Save As → CSV).", "error")
+            return redirect(url_for("import_leads"))
         token = secrets.token_hex(8)
-        text = f.read().decode("utf-8-sig", "replace")
-        headers, rows = _read_csv(text)
+        raw_bytes = f.read()
+        if b"\x00" in raw_bytes[:4096]:
+            flash("That file isn't a plain-text CSV. Save it as CSV and try again.", "error")
+            return redirect(url_for("import_leads"))
+        text = raw_bytes.decode("utf-8-sig", "replace")
+        try:
+            headers, rows = _read_csv(text)
+        except csv.Error:
+            flash("That CSV file couldn't be read. Save it again as CSV and retry.", "error")
+            return redirect(url_for("import_leads"))
+        if len(rows) > MAX_IMPORT_ROWS or len(headers) > 200:
+            flash(f"That file is too big for one import (limit {MAX_IMPORT_ROWS:,} rows). Split it into smaller files.", "error")
+            return redirect(url_for("import_leads"))
+        session["import_token"] = token  # only the person who uploaded it can import it
         old = iso(now_utc() - dt.timedelta(days=1))
         g.db.execute("DELETE FROM uploads WHERE created_at<?", (old,))
         g.db.execute("INSERT INTO uploads(token, filename, content, created_at) VALUES(?,?,?,?)",
@@ -893,7 +1047,7 @@ def import_leads():
 @app.post("/import/confirm")
 def import_confirm():
     token = request.form.get("token", "")
-    if not re.fullmatch(r"[0-9a-f]{16}", token):
+    if not re.fullmatch(r"[0-9a-f]{16}", token) or token != session.get("import_token"):
         abort(400)
     up = g.db.execute("SELECT content FROM uploads WHERE token=?", (token,)).fetchone()
     if not up:
@@ -906,7 +1060,7 @@ def import_confirm():
         defaults["inbound"] = 1
     consent_all = request.form.get("sms_consent_all") == "1"
     auto_enroll = request.form.get("enroll") == "1"
-    created = merged = skipped = enrolled = 0
+    created = merged = skipped = enrolled = hidden = 0
     for row in rows:
         raw = {f: row.get(col, "") for f, col in mapping.items()}
         if raw.get("full_name") and not (raw.get("first_name") or raw.get("last_name")):
@@ -922,7 +1076,12 @@ def import_confirm():
         if not any((raw.get(k) or "").strip() for k in ("email", "phone", "address")):
             skipped += 1
             continue
+        if _hidden_duplicate(raw):
+            hidden += 1  # belongs to someone else; don't touch it
+            continue
         lead_id, was_new = core.upsert_lead(g.db, raw, defaults)
+        if was_new:
+            _claim_new_lead(lead_id)
         if consent_all:
             g.db.execute("UPDATE leads SET consent_text=? WHERE id=? AND consent_text=''",
                          (f"Imported from {request.form.get('filename', 'CSV')}: agent confirmed these leads gave written consent to texts", lead_id))
@@ -933,6 +1092,8 @@ def import_confirm():
         else:
             merged += 1
     g.db.execute("DELETE FROM uploads WHERE token=?", (token,))
+    session.pop("import_token", None)
+    audit.log("contacts.imported", detail=f"{created} new, {merged} merged, {skipped} skipped, {hidden} owned by others")
     commit()
     sent_note = ""
     if auto_enroll and enrolled:
@@ -942,7 +1103,8 @@ def import_confirm():
         if r.get("more"):
             sent_note += " The rest go out on the next run."
     flash(f"Imported {created} new lead(s), merged {merged} duplicate(s), skipped {skipped} row(s) with no email, phone or address."
-          + (f" {enrolled} started on a follow-up sequence." if auto_enroll else "") + sent_note, "ok")
+          + (f" {enrolled} started on a follow-up sequence." if auto_enroll else "")
+          + (f" {hidden} row(s) matched contacts assigned to someone else and were left alone." if hidden else "") + sent_note, "ok")
     return redirect(url_for("leads", sort="new"))
 
 
@@ -968,19 +1130,30 @@ def task_done(task_id):
     t = g.db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
     if not t:
         abort(404)
-    if t["lead_id"] and not web.can_see_lead(core.get_lead(g.db, t["lead_id"]) or {}):
-        abort(403)
-    outcome = request.form.get("outcome", "Done")
+    if t["lead_id"]:
+        allowed = permissions.can_see_contact(g.db, t["lead_id"])
+    elif t["deal_id"]:
+        allowed = permissions.can_see_deal(g.db, t["deal_id"])
+    else:
+        allowed = permissions.sees_all_contacts()
+    if not allowed:
+        security.deny()
+    outcome = (request.form.get("outcome", "Done") or "Done")[:200]
     g.db.execute("UPDATE tasks SET done=1, done_at=?, outcome=? WHERE id=?", (iso(now_utc()), outcome, task_id))
     core.log(g.db, t["lead_id"], "task", f"Completed: {t['title']} ({outcome})")
     commit()
-    return redirect(request.referrer or url_for("tasks"))
+    return redirect(security.back(url_for("tasks")))
 
 
 @app.post("/tasks/add")
 def task_add():
-    lead_id = int(request.form["lead_id"])
-    title = request.form.get("title", "").strip() or "Follow up"
+    lead_id = request.form.get("lead_id", "")
+    if not lead_id.isdigit():
+        abort(400)
+    lead_id = int(lead_id)
+    if not permissions.can_see_contact(g.db, lead_id):
+        security.deny()
+    title = request.form.get("title", "").strip()[:300] or "Follow up"
     when = request.form.get("due", "")
     due = now_utc()
     if when:
@@ -1047,7 +1220,15 @@ def sequence_edit(seq_id):
             )
         elif a == "save_step":
             sid = request.form.get("step_id")
-            vals = (int(request.form.get("day_offset") or 0), request.form.get("channel", "email"),
+            if request.form.get("channel", "email") not in ("email", "sms", "call"):
+                abort(400)
+            if sid and not sid.isdigit():
+                abort(400)
+            try:
+                day = int(request.form.get("day_offset") or 0)
+            except ValueError:
+                day = 0
+            vals = (max(0, min(day, 3650)), request.form.get("channel", "email"),
                     request.form.get("subject", ""), request.form.get("body", ""))
             flags = compliance.fair_housing_flags(vals[2] + "\n" + vals[3])
             if flags:
@@ -1069,6 +1250,7 @@ def sequence_edit(seq_id):
             for i, st in enumerate(steps):
                 g.db.execute("UPDATE sequence_steps SET step_order=? WHERE id=?", (i, st["id"]))
         elif a == "delete":
+            audit.log("sequence.deleted", entity="sequence", entity_id=seq_id, detail=seq["name"])
             g.db.execute("UPDATE leads SET sequence_id=NULL, next_action_at=NULL WHERE sequence_id=?", (seq_id,))
             g.db.execute("DELETE FROM sequences WHERE id=?", (seq_id,))
             commit()
@@ -1114,23 +1296,14 @@ def settings():
                     vals[k] = v.strip()
                 if request.form.get(f"clear_{k}"):
                     vals[k] = ""
-            new_pw = request.form.get("app_password", "")
-            if new_pw:
-                if len(new_pw) < 10:
-                    flash("Login password not changed: use at least 10 characters.", "error")
-                else:
-                    vals["app_password"] = generate_password_hash(new_pw)
-                    if not g.user:
-                        session["ok"] = True  # keep you signed in after setting it
-                        session.permanent = True
-            elif request.form.get("clear_app_password") and not db.HOSTED:
-                vals["app_password"] = ""
-            if request.form.get("full_form") == "1" or "require_login" in request.form:
+            # The owner's password is changed on its own page (it asks for the current one).
+            if not security.is_hosted() and (request.form.get("full_form") == "1" or "require_login" in request.form):
+                # Only matters on your own computer; a hosted copy always requires a login.
                 want = bool(request.form.get("require_login"))
-                vals["login_off"] = "0" if want else "1"
-                if want and g.s.get("login_off") == "1" and not g.user:
-                    session["ok"] = True  # don't lock yourself out the moment you turn it on
-                    session.permanent = True
+                if want and not security.owner_password_configured(g.s):
+                    flash("Set a login password first (Settings → Login → Change password), then turn on 'Require login'.", "error")
+                else:
+                    vals["login_off"] = "0" if want else "1"
             # Florida: sales calls and texts only between 8 a.m. and 8 p.m.
             if "window_start" in vals and "window_end" in vals:
                 ws, we = compliance.window_hours(vals)
@@ -1153,7 +1326,17 @@ def settings():
             vals["dry_run"] = box("dry_run")
             if vals["dry_run"] == "0" and vals["license_active"] != "1":
                 flash("Dry-run is off, but nothing will actually send until you confirm your license is active.", "error")
-            db.set_settings(g.db, vals)
+            changed = sorted(k for k, v in vals.items() if str(g.s.get(k, "")) != str(v))
+            try:
+                db.set_settings(g.db, vals)
+            except db.SecretStoreError:
+                g.db.rollback()
+                flash("Not saved: the app can't encrypt passwords because SECRET_KEY isn't set. "
+                      "Add SECRET_KEY in Vercel (see README), redeploy, then save again.", "error")
+                return redirect(url_for("settings"))
+            if changed:
+                shown = [k if k not in db.SECRET_SETTINGS else f"{k} (changed; value not logged)" for k in changed]
+                audit.log("settings.updated", detail=", ".join(shown))
             flash("Settings saved.", "ok")
         elif a == "test_email":
             try:
@@ -1179,7 +1362,19 @@ def settings():
             if f and f.filename:
                 text += "\n" + f.read().decode("utf-8", "replace")
             n = core.load_dnc(g.db, text)
+            audit.log("dnc.loaded", detail=f"{n} numbers")
             flash(f"Added {n} number(s) to your Do Not Call list. Contacts were re-checked.", "ok")
+        elif a == "signout_everywhere":
+            sv = str(int(g.s.get("session_version") or "1") + 1)
+            db.set_settings(g.db, {"session_version": sv})
+            if g.owner_session and not getattr(g, "local_bypass", False):
+                session["sv"] = sv
+            audit.log("sessions.revoked", detail="owner signed out on all other devices")
+            flash("Signed out everywhere else. Team members are signed out when you change their password or deactivate them.", "ok")
+        elif a == "rotate_secrets":
+            n = db.rotate_secrets(g.db)
+            audit.log("secrets.rotated", detail=f"{n} stored passwords re-encrypted")
+            flash(f"Re-encrypted {n} stored password(s) with the current SECRET_KEY.", "ok")
         elif a == "rescore":
             for r in g.db.execute("SELECT id FROM leads").fetchall():
                 core.rescore(g.db, r["id"])
@@ -1188,8 +1383,11 @@ def settings():
         return redirect(url_for("settings"))
     dnc_count = g.db.execute("SELECT COUNT(*) FROM dnc_numbers").fetchone()[0]
     capture_links = [(k, label, url_for("capture", kind=k, _external=True)) for k, label in CAPTURE_KINDS.items()]
+    secret_errors = [k for k in (g.s.get("_secret_errors") or "").split(",") if k]
     return render_template("settings.html", dnc_count=dnc_count, capture_links=capture_links,
-                           license_problems=compliance.license_problems(g.s))
+                           license_problems=compliance.license_problems(g.s), secret_errors=secret_errors,
+                           hosted_login=security.is_hosted(), owner_pw_set=security.owner_password_configured(g.s),
+                           has_previous_key=bool(os.environ.get("SECRET_KEY_PREVIOUS")))
 
 
 # ---------------------------------------------------------------- public capture forms
@@ -1205,7 +1403,32 @@ CAPTURE_KINDS = {
 def _public_gate():
     """Florida: no advertising until your license is active under a broker.
     Public pages show 'coming soon' until then (you can still preview them while logged in)."""
-    return compliance.outreach_allowed(g.s) or session.get("ok")
+    return compliance.outreach_allowed(g.s) or security.is_authenticated() or security.local_bypass_allowed(g.s)
+
+
+def _public_form_check(form, bucket, limit_per_hour):
+    """Bot and flood protection for public forms. Returns None if fine, 'bot'
+    (silently pretend it worked), 'slow_down' or 'stale' (show the form again)."""
+    if form.get("website"):  # honeypot field: bots fill it, people don't see it
+        return "bot"
+    problem = security.form_time_problem(app.secret_key, form.get("form_ts"))
+    if problem:
+        return problem
+    if security.rate_limited(g.db, f"{bucket}:{request.remote_addr}", limit_per_hour, 60):
+        audit.log("security.rate_limited", detail=bucket)
+        return "slow_down"
+    return None
+
+
+PUBLIC_FORM_MESSAGES = {
+    "stale": "This page was open for a long time. Please check your details and submit again.",
+    "slow_down": "We've received several submissions from this connection. Please wait a little and try again.",
+}
+
+
+@app.context_processor
+def _public_form_ctx():
+    return {"form_ts": (lambda: security.form_timestamp(app.secret_key))}
 
 
 def _save_public_lead(f, kind, source, extra=None):
@@ -1242,9 +1465,13 @@ def capture(kind):
         return render_template("coming_soon.html"), 200
     ctext = core.consent_text(g.s)
     if request.method == "POST":
-        if request.form.get("website"):  # honeypot field: bots fill it, people don't see it
-            return render_template("capture_thanks.html", kind=kind)
         f = request.form
+        problem = _public_form_check(f, f"capture:{kind}", 6)
+        if problem == "bot":
+            return render_template("capture_thanks.html", kind=kind)
+        if problem:
+            flash(PUBLIC_FORM_MESSAGES[problem], "error")
+            return render_template("capture.html", kind=kind, consent_text=ctext, form=f), 429 if problem == "slow_down" else 200
         if not (f.get("email") or f.get("phone")):
             flash("Please enter an email or phone number so we can reach you.", "error")
             return render_template("capture.html", kind=kind, consent_text=ctext, form=f)
@@ -1297,7 +1524,8 @@ def open_houses():
         commit()
         return redirect(url_for("open_house_detail", oh_id=cur.lastrowid))
     rows = g.db.execute(
-        "SELECT o.*, (SELECT COUNT(*) FROM leads WHERE open_house_id=o.id) AS n FROM open_houses o ORDER BY date DESC, id DESC"
+        "SELECT o.*, (SELECT COUNT(*) FROM leads l WHERE l.open_house_id=o.id" + permissions.contact_scope("l")[0]
+        + ") AS n FROM open_houses o ORDER BY date DESC, id DESC", permissions.contact_scope("l")[1]
     ).fetchall()
     return render_template("open_houses.html", rows=rows, today=local_today().isoformat())
 
@@ -1310,10 +1538,12 @@ def open_house_detail(oh_id):
     if request.method == "POST" and request.form.get("action") == "delete":
         g.db.execute("UPDATE leads SET open_house_id=NULL WHERE open_house_id=?", (oh_id,))
         g.db.execute("DELETE FROM open_houses WHERE id=?", (oh_id,))
+        audit.log("open_house.deleted", entity="open_house", entity_id=oh_id, detail=oh["address"])
         commit()
         flash("Open house deleted (the visitors stay in your contacts).", "ok")
         return redirect(url_for("open_houses"))
-    visitors = g.db.execute("SELECT * FROM leads WHERE open_house_id=? ORDER BY created_at", (oh_id,)).fetchall()
+    sc, sp = permissions.contact_scope("l")
+    visitors = g.db.execute(f"SELECT * FROM leads l WHERE open_house_id=? {sc} ORDER BY created_at", (oh_id, *sp)).fetchall()
     url = url_for("open_house_signin", code=oh["code"], _external=True)
     return render_template("open_house_detail.html", oh=oh, visitors=visitors, url=url, qr=_qr_svg(url, 6),
                            print_mode=request.args.get("print") == "1")
@@ -1329,8 +1559,13 @@ def open_house_signin(code):
     ctext = core.consent_text(g.s)
     if request.method == "POST":
         f = request.form
-        if f.get("website"):
+        # One tablet at an open house signs in many visitors, so the limit is generous.
+        problem = _public_form_check(f, f"open_house:{oh['id']}", 60)
+        if problem == "bot":
             return render_template("open_house_thanks.html", oh=oh)
+        if problem:
+            flash(PUBLIC_FORM_MESSAGES[problem], "error")
+            return render_template("open_house_signin.html", oh=oh, consent_text=ctext, form=f), 429 if problem == "slow_down" else 200
         if not f.get("first_name") or not (f.get("email") or f.get("phone")):
             flash("Please add your name and an email or phone number.", "error")
             return render_template("open_house_signin.html", oh=oh, consent_text=ctext, form=f)
@@ -1370,7 +1605,8 @@ def open_house_qr(code):
 def cron():
     """Called on a schedule by the host (Vercel Cron) to send due follow-ups."""
     secret = os.environ.get("CRON_SECRET", "")
-    supplied = request.headers.get("Authorization", "").removeprefix("Bearer ").strip() or request.args.get("key", "")
+    # Vercel Cron sends "Authorization: Bearer <CRON_SECRET>". (No ?key= in the address: addresses end up in logs.)
+    supplied = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
     if not secret or not secrets.compare_digest(supplied.encode(), secret.encode()):
         abort(401)
     r = engine.run_cycle(max_seconds=50)
@@ -1384,6 +1620,7 @@ phase4_money.init(app)
 phase5_marketing.init(app)
 phase6_rentals.init(app)
 phase7_team.init(app)
+audit.init(app)
 
 
 @app.errorhandler(403)
@@ -1391,17 +1628,44 @@ def forbidden(e):
     return render_template("forbidden.html"), 403
 
 
+@app.errorhandler(400)
+def bad_request(e):
+    return render_template("error.html", title="That request didn't look right",
+                           message="Go back, reload the page and try again."), 400
+
+
+@app.errorhandler(413)
+def too_big(e):
+    return render_template("error.html", title="That file is too big",
+                           message="Uploads are limited to 4 MB. Split the file into smaller parts."), 413
+
+
+@app.errorhandler(500)
+def server_error(e):
+    ref = secrets.token_hex(4)
+    app.logger.error("server error ref=%s on %s %s", ref, request.method, request.path)
+    return render_template("error.html", title="Something went wrong",
+                           message=f"The problem has been logged (reference {ref}). Try again, and if it keeps happening, "
+                                   "send that reference to whoever maintains the app."), 500
+
+
 # ---------------------------------------------------------------- startup
 def setup():
-    global SETUP_ERROR
+    global SETUP_ERROR, CONFIG_WARNINGS
     SETUP_ERROR = None
     app.secret_key = os.environ.get("SECRET_KEY") or "temporary-" + secrets.token_hex(16)
+    fatal, CONFIG_WARNINGS = security.config_problems()
+    if fatal:
+        SETUP_ERROR = fatal[0]
+        return
     if db.HOSTED and not db.IS_POSTGRES:
         SETUP_ERROR = "no_database"
         return
     try:
         conn = db.init()
         seed.seed(conn)
+        if os.environ.get("SECRET_KEY_PREVIOUS"):
+            db.rotate_secrets(conn)
         app.secret_key = os.environ.get("SECRET_KEY") or db.get_settings(conn)["secret_key"]
         conn.close()
     except Exception as e:  # noqa: BLE001

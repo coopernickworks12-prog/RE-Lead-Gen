@@ -16,8 +16,8 @@
       {% with msgs = get_flashed_messages(with_categories=true) %}
         {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
       {% endwith %}
-      <form method="post">
-        <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <form method="post">{{ csrf_field() }}
+        <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true"><input type="hidden" name="form_ts" value="{{ form_ts() }}">
         <div class="fields">
           <div class="field"><label>First name</label><input type="text" name="first_name" required value="{{ form.get('first_name','') }}"></div>
           <div class="field"><label>Last name</label><input type="text" name="last_name" value="{{ form.get('last_name','') }}"></div>

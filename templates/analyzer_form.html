@@ -8,11 +8,11 @@
   <div class="btn-row">
     <a class="btn" href="{{ url_for('analyzer_summary', aid=a.id) }}" target="_blank">Client summary</a>
     {% if a.property_id %}<a class="btn" href="{{ url_for('property_detail', pid=a.property_id) }}">Property</a>{% endif %}
-    <form class="inline" method="post"><input type="hidden" name="action" value="delete"><button class="btn danger" data-confirm="Delete this analysis?">Delete</button></form>
+    <form class="inline" method="post">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><button class="btn danger" data-confirm="Delete this analysis?">Delete</button></form>
   </div>
   {% endif %}
 </div>
-<form method="post" class="grid g-side">
+<form method="post" class="grid g-side">{{ csrf_field() }}
   <div>
     <div class="card" style="margin-bottom:16px">
       <h2>Deal</h2>

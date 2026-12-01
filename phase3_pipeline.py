@@ -9,7 +9,10 @@ from urllib.parse import urlencode
 
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
+import audit
 import core
+import permissions
+import security
 from web import add_days, commit, local_today, now_iso, scope, to_date, to_dollars, to_float
 
 STAGES = [
@@ -171,12 +174,9 @@ def init(app):
         r = g.db.execute("SELECT * FROM deals WHERE id=?", (did,)).fetchone()
         if not r:
             abort(404)
-        d = dict(r)
-        from web import current_user
-        u = current_user()
-        if u and u["role"] == "agent" and d.get("assigned_to") != u["id"]:
-            abort(403)
-        return d
+        if not permissions.can_see_deal(g.db, did):
+            security.deny()
+        return dict(r)
 
     @app.route("/pipeline")
     def pipeline():
@@ -204,15 +204,20 @@ def init(app):
     def deal_new():
         if request.method == "POST":
             f = request.form
-            pid = core.upsert_property(g.db, {"address": f.get("address", ""), "city": f.get("city", ""), "zip": f.get("zip", "")})
             lead_id = int(f["lead_id"]) if (f.get("lead_id") or "").isdigit() else None
+            if lead_id and not permissions.can_see_contact(g.db, lead_id):
+                security.deny()
+            if f.get("side", "buyer") not in SIDE_LABELS or f.get("stage", "lead") not in STAGE_LABELS:
+                abort(400)
+            pid = permissions.safe_property_upsert(g.db, {"address": f.get("address", ""), "city": f.get("city", ""), "zip": f.get("zip", "")})
             assigned = None
             if lead_id:
                 lead = core.get_lead(g.db, lead_id)
                 assigned = lead.get("assigned_to") if lead else None
-            from web import current_user
-            if current_user() and not assigned:
-                assigned = current_user()["id"]
+            if permissions.current_user_id() and not permissions.can("deals.assign"):
+                assigned = permissions.current_user_id()  # agents' deals are always their own
+            elif permissions.current_user_id() and not assigned:
+                assigned = permissions.current_user_id()
             cur = g.db.execute(
                 "INSERT INTO deals(lead_id, property_id, title, side, stage, status, price, commission_pct, commission_flat, split_pct, fees, referral_pct, "
                 "assigned_to, created_at, updated_at) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?)",
@@ -227,14 +232,19 @@ def init(app):
             commit()
             flash("Deal created. Add the contract dates when it goes under contract.", "ok")
             return redirect(url_for("deal_detail", did=did))
-        lead = core.get_lead(g.db, int(request.args["lead_id"])) if (request.args.get("lead_id") or "").isdigit() else None
-        prop = core.get_property(g.db, int(request.args["property_id"])) if (request.args.get("property_id") or "").isdigit() else None
+        lead = prop = None
+        if (request.args.get("lead_id") or "").isdigit() and permissions.can_see_contact(g.db, int(request.args["lead_id"])):
+            lead = core.get_lead(g.db, int(request.args["lead_id"]))
+        if (request.args.get("property_id") or "").isdigit() and permissions.can_see_property(g.db, int(request.args["property_id"])):
+            prop = core.get_property(g.db, int(request.args["property_id"]))
         side = "buyer"
         if lead and lead["lead_type"] in ("seller", "landlord"):
             side = lead["lead_type"]
         elif lead and lead["lead_type"] == "renter":
             side = "tenant"
-        contacts = g.db.execute("SELECT id, first_name, last_name, email, lead_type FROM leads WHERE do_not_contact=0 ORDER BY last_name, first_name LIMIT 1000").fetchall()
+        sc, sp = permissions.contact_scope("l")
+        contacts = g.db.execute(f"SELECT id, first_name, last_name, email, lead_type FROM leads l WHERE do_not_contact=0 {sc} "
+                                "ORDER BY last_name, first_name LIMIT 1000", sp).fetchall()
         return render_template("deal_new.html", lead=lead, prop=prop or {}, side=side, contacts=contacts)
 
     @app.route("/deals/<int:did>", methods=["GET", "POST"])
@@ -243,17 +253,37 @@ def init(app):
         if request.method == "POST":
             f = request.form
             a = "delete" if f.get("delete") else f.get("action", "save")
-            if a == "save":
+            if a in ("delete",) and not permissions.can("deals.delete"):
+                security.deny()
+            if a == "people":
+                if not permissions.can("deals.assign"):
+                    security.deny()
+                vals = {}
+                for col in ("assigned_to", "coordinator_id"):
+                    v = f.get(col, "")
+                    if v == "" or (v.isdigit() and g.db.execute("SELECT 1 FROM users WHERE id=? AND active=1", (int(v),)).fetchone()):
+                        vals[col] = int(v) if v else None
+                if vals:
+                    g.db.execute(f"UPDATE deals SET {', '.join(f'{k}=?' for k in vals)}, updated_at=? WHERE id=?",
+                                 (*vals.values(), now_iso(), did))
+                    audit.log("deal.people_changed", entity="deal", entity_id=did,
+                              detail=", ".join(f"{k}={v}" for k, v in vals.items()))
+                    flash("Saved.", "ok")
+            elif a == "save":
                 vals = {
                     "title": f.get("title", "").strip(), "side": f.get("side", d["side"]),
                     "price": to_dollars(f.get("price")), "commission_pct": to_float(f.get("commission_pct")),
                     "commission_flat": to_dollars(f.get("commission_flat")), "split_pct": to_float(f.get("split_pct")),
                     "fees": to_dollars(f.get("fees")) or 0, "referral_pct": to_float(f.get("referral_pct")) or 0,
-                    "broker_file_url": f.get("broker_file_url", "").strip(), "notes": f.get("notes", ""),
+                    "broker_file_url": security.safe_external_url(f.get("broker_file_url", "")), "notes": f.get("notes", ""),
                     "updated_at": now_iso(),
                 }
-                if vals["broker_file_url"] and not vals["broker_file_url"].startswith(("http://", "https://")):
-                    vals["broker_file_url"] = "https://" + vals["broker_file_url"]
+                if vals["side"] not in SIDE_LABELS:
+                    vals["side"] = d["side"]
+                if not permissions.can("deals.financials"):
+                    # Transaction coordinators manage dates and checklists, not commission terms.
+                    for k in ("price", "commission_pct", "commission_flat", "split_pct", "fees", "referral_pct"):
+                        vals.pop(k, None)
                 for k, _ in DATE_FIELDS:
                     vals[k] = to_date(f.get(k, ""))
                 if f.get("fill_defaults") and vals.get("effective_date"):
@@ -311,12 +341,13 @@ def init(app):
                 g.db.execute("DELETE FROM deal_items WHERE id=? AND deal_id=?", (int(f["item_id"]), did))
             elif a == "delete":
                 g.db.execute("DELETE FROM deals WHERE id=?", (did,))
+                audit.log("deal.deleted", entity="deal", entity_id=did, detail=d.get("title") or "")
                 commit()
                 flash("Deal deleted.", "ok")
                 return redirect(url_for("pipeline"))
             commit()
             return redirect(url_for("deal_detail", did=did))
-        lead = core.get_lead(g.db, d["lead_id"]) if d["lead_id"] else None
+        lead = core.get_lead(g.db, d["lead_id"]) if d["lead_id"] and permissions.can_see_contact(g.db, d["lead_id"]) else None
         prop = core.get_property(g.db, d["property_id"]) if d["property_id"] else None
         items = g.db.execute("SELECT * FROM deal_items WHERE deal_id=? ORDER BY done, due_date IS NULL, due_date, sort", (did,)).fetchall()
         return render_template("deal_detail.html", d=d, lead=lead, prop=prop, items=items, c=commission(d),

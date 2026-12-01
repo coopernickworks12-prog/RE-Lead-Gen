@@ -1,48 +1,15 @@
-"""Phase 7: team. Logins for agents and assistants, roles, lead assignment and
-routing of new leads.
-
-Roles:
-  owner     - everything (that's you; the original password always logs in as owner)
-  assistant - all contacts, tasks, open houses, marketing, pipeline; no money, settings, team or backups
-  agent     - only the contacts and deals assigned to them; no money, settings, team, backups or sequence editing
+"""Phase 7: team. Logins for team members, roles, lead assignment and routing
+of new leads. The roles and what each may do are defined in permissions.py.
 """
-from flask import abort, flash, g, redirect, render_template, request, session, url_for
+from flask import abort, flash, g, redirect, render_template, request, url_for
 from werkzeug.security import generate_password_hash
 
+import audit
 import db
+import permissions
+import security
+from permissions import ROLE_LABELS, ROLES
 from web import commit, now_iso
-
-ROLES = [("owner", "Owner"), ("assistant", "Assistant"), ("agent", "Agent")]
-ROLE_LABELS = dict(ROLES)
-
-BLOCKED = {
-    "assistant": {"money", "money_export", "settings", "team", "backup_zip", "export_csv"},
-    "agent": {"money", "money_export", "settings", "team", "backup_zip", "export_csv", "sequence_new", "sequence_edit_post",
-              "leads_bulk_delete"},
-}
-
-
-def load_user():
-    uid = session.get("uid")
-    g.user = None
-    if uid:
-        r = g.db.execute("SELECT id, name, email, role, active FROM users WHERE id=?", (uid,)).fetchone()
-        if r and r["active"]:
-            g.user = dict(r)
-        else:
-            session.clear()
-
-
-def allowed(endpoint, method="GET"):
-    u = getattr(g, "user", None)
-    if not u or u["role"] == "owner":
-        return True
-    blocked = BLOCKED.get(u["role"], set())
-    if endpoint in blocked:
-        return False
-    if endpoint == "sequence_edit" and method == "POST" and "sequence_edit_post" in blocked:
-        return False
-    return True
 
 
 def active_users(conn):
@@ -78,53 +45,88 @@ def init(app):
     @app.context_processor
     def _team_ctx():
         try:
-            users = active_users(g.db) if hasattr(g, "db") else []
+            users = active_users(g.db) if hasattr(g, "db") and permissions.current_role() else []
         except Exception:  # noqa: BLE001
             users = []
-        return {"team_users": users, "me": getattr(g, "user", None)}
+        me = getattr(g, "user", None)
+        if not me and permissions.current_role() == "owner":
+            me = {"id": None, "name": g.s.get("agent_name") or "Owner", "role": "owner"}
+        return {"team_users": users, "me": me}
 
     @app.route("/team", methods=["GET", "POST"])
     def team():
+        on_preview = permissions.is_preview_deployment()
+        allowed_roles = dict(permissions.assignable_roles(on_preview))
         if request.method == "POST":
             f = request.form
             a = f.get("action")
-            import os
-            if a == "add" and not (g.s.get("app_password") or os.environ.get("ADMIN_PASSWORD")):
-                flash("First set your own login password in Settings, so the dashboard is protected before others get logins.", "error")
+            target_id = int(f["id"]) if (f.get("id") or "").isdigit() else None
+            if a in ("role", "toggle", "reset") and (
+                    not target_id or not g.db.execute("SELECT 1 FROM users WHERE id=?", (target_id,)).fetchone()):
+                abort(400)
+            if a == "add" and not security.owner_password_configured(g.s):
+                flash("First set your own login password, so the app is protected before others get logins.", "error")
                 return redirect(url_for("team"))
             if a == "add":
-                name, email, role = f.get("name", "").strip(), f.get("email", "").strip().lower(), f.get("role", "agent")
+                name, email, role = f.get("name", "").strip()[:120], f.get("email", "").strip().lower()[:200], f.get("role", "agent")
                 pw = f.get("password", "")
+                problem = security.password_problem(pw, name, email)
                 if not name or "@" not in email:
                     flash("Add a name and a valid email.", "error")
-                elif len(pw) < 10:
-                    flash("Temporary password must be at least 10 characters.", "error")
-                elif g.db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+                elif role not in allowed_roles:
+                    flash("That role can't be given out yet" + (" on a preview link (your live site runs older code that "
+                          "doesn't know it). It becomes available once this version is live." if on_preview else "."), "error")
+                elif problem:
+                    flash("Temporary password: " + problem, "error")
+                elif g.db.execute("SELECT 1 FROM users WHERE lower(email)=?", (email,)).fetchone():
                     flash("Someone with that email is already on the team.", "error")
                 else:
                     g.db.execute("INSERT INTO users(name, email, role, password_hash, active, created_at) VALUES(?,?,?,?,1,?)",
-                                 (name, email, role if role in ROLE_LABELS else "agent", generate_password_hash(pw), now_iso()))
-                    flash(f"{name} added. Give them the temporary password in person or by phone, not by email.", "ok")
+                                 (name, email, role, generate_password_hash(pw), now_iso()))
+                    audit.log("team.user_added", entity="user", detail=f"{email} as {role}")
+                    flash(f"{name} added. Give them the temporary password in person or by phone, not by email. "
+                          "They'll be asked to choose their own if it's weak.", "ok")
             elif a == "role":
-                g.db.execute("UPDATE users SET role=? WHERE id=?", (f.get("role"), int(f["id"])))
+                role = f.get("role")
+                if role not in allowed_roles:
+                    flash("That role can't be given out here.", "error")
+                else:
+                    g.db.execute("UPDATE users SET role=? WHERE id=?", (role, target_id))
+                    audit.log("team.role_changed", entity="user", entity_id=target_id, detail=f"now {role}")
             elif a == "toggle":
-                g.db.execute("UPDATE users SET active=1-active WHERE id=?", (int(f["id"]),))
+                g.db.execute("UPDATE users SET active=1-active WHERE id=?", (target_id,))
+                audit.log("team.active_toggled", entity="user", entity_id=target_id)
             elif a == "reset":
                 pw = f.get("password", "")
-                if len(pw) < 10:
-                    flash("New password must be at least 10 characters.", "error")
+                u = g.db.execute("SELECT name, email FROM users WHERE id=?", (target_id,)).fetchone()
+                problem = security.password_problem(pw, u["name"], u["email"])
+                if problem:
+                    flash("Password not changed: " + problem, "error")
                 else:
-                    g.db.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(pw), int(f["id"])))
-                    flash("Password reset.", "ok")
+                    # changing the password also signs that person out everywhere
+                    g.db.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(pw), target_id))
+                    audit.log("team.password_reset", entity="user", entity_id=target_id)
+                    flash("Password reset. They've been signed out of any other devices.", "ok")
             elif a == "routing":
                 mode = f.get("lead_routing", "owner")
-                db.set_settings(g.db, {"lead_routing": mode})
-                flash("Lead routing saved.", "ok")
+                valid = mode in ("owner", "round_robin") or (mode.startswith("user:") and mode[5:].isdigit())
+                if valid:
+                    db.set_settings(g.db, {"lead_routing": mode})
+                    audit.log("team.routing_changed", detail=mode)
+                    flash("Lead routing saved.", "ok")
+                else:
+                    abort(400)
+            else:
+                abort(400)
             commit()
             return redirect(url_for("team"))
         users = [dict(r) for r in g.db.execute(
-            "SELECT u.*, (SELECT COUNT(*) FROM leads WHERE assigned_to=u.id) AS n_leads, "
-            "(SELECT COUNT(*) FROM deals WHERE assigned_to=u.id AND status='open') AS n_deals FROM users u ORDER BY u.active DESC, u.name"
+            "SELECT u.id, u.name, u.email, u.role, u.active, u.created_at, "
+            "(SELECT COUNT(*) FROM leads WHERE assigned_to=u.id) AS n_leads, "
+            "(SELECT COUNT(*) FROM deals WHERE (assigned_to=u.id OR coordinator_id=u.id) AND status='open') AS n_deals "
+            "FROM users u ORDER BY u.active DESC, u.name"
         ).fetchall()]
         unassigned = g.db.execute("SELECT COUNT(*) FROM leads WHERE assigned_to IS NULL").fetchone()[0]
-        return render_template("team.html", users=users, unassigned=unassigned)
+        return render_template("team.html", users=users, unassigned=unassigned, assignable=list(allowed_roles.items()),
+                               on_preview=on_preview, can_manage=permissions.can("team.manage"),
+                               min_len=security.MIN_PASSWORD_LENGTH, matrix=permissions.MATRIX)

@@ -14,7 +14,7 @@ Phases 2–7 are summarized at the end. See TESTING.md for a checklist per phase
 - **Lead capture:** web forms for sellers ("What's my home worth?"), buyers, renters, landlords and investors. Each open house gets a QR sign-in sheet; visitors scan it and land in your contacts with the right follow-up.
 - **Appointments:** booked from a contact's page, with a one-click "Add to Google Calendar" link.
 - **Daily dashboard:** today's follow-ups, appointments, new contacts, replies, top prospects, and progress on your weekly goals (calls, conversations, appointments, open houses, new contacts).
-- **Security and backups:** password-protected login with lockout after repeated wrong passwords, email and Twilio passwords encrypted when hosted, protection against forged form posts, and a one-click full backup (a zip of spreadsheets).
+- **Security and backups:** see "Security and access" below. One-click full backup (a zip of spreadsheets, no passwords).
 
 ## The rules it enforces
 
@@ -44,13 +44,36 @@ This is a safety net, not legal advice. Confirm with your broker.
 
 1. Create a Vercel project from this folder.
 2. In the project's **Storage** tab, add a free **Neon** Postgres database. This sets `DATABASE_URL`.
-3. Add environment variables:
-   - `ADMIN_PASSWORD`: your login
-   - `SECRET_KEY`: a long random string; it also encrypts stored passwords, so don't lose it
-   - `CRON_SECRET`: another long random string
+3. Add environment variables (for Production and Preview):
+   - `ADMIN_PASSWORD`: your first login. If it's shorter than 12 characters the app makes you choose a stronger one the first time you sign in; from then on the password you chose wins.
+   - `SECRET_KEY`: a random string of at least 32 characters. It signs logins and encrypts stored email/Twilio passwords. **Required**: the online version refuses to start without it. Don't lose it.
+   - `CRON_SECRET`: another long random string (lets Vercel's daily scheduled run in).
 4. Redeploy.
 
+**Preview links share your live database.** Vercel gives preview builds the same `DATABASE_URL` as the live site, so anything you do on a preview (add a contact, delete a deal) happens to your real data, and database upgrades run as soon as a preview starts. Every upgrade is written to be safe for the older live version (see `migrations.py`). To give previews their own copy, turn on Neon's preview branching in the Vercel Neon integration (free; ask before relying on it).
+
 Follow-ups then run daily at about 10 a.m. Eastern (see `vercel.json`) and whenever you open the dashboard. Vercel's free Hobby plan is for non-commercial use, so switch to Pro ($20/month) when you start working with clients.
+
+## Security and access
+
+- **Login:** the online version always requires a login. "No login" mode exists only on your own computer, and even there only for the computer itself (not phones or other devices on your Wi-Fi).
+- **Passwords:** at least 12 characters, not a common password. Stored only as one-way hashes. 8 wrong tries from one address, or 10 on one account, lock sign-in for 15 minutes.
+- **Sessions:** end 12 hours after sign-in, or after 3 hours without activity. Changing a password signs out every other device; **Settings → Security → Sign out everywhere else** does the same for the owner.
+- **Roles** (More → Team): Owner/Broker, Administrator, Agent, Transaction coordinator, Marketing assistant, Property manager, Investment manager. What each can see is defined in one file, `permissions.py`, and checked on the server for every page, form and record. Agents only reach the contacts, deals and analyses that are theirs, even if they type another record's number into the address bar.
+- **Forged forms:** every form carries a secret token (CSRF protection), and posts from other websites are refused.
+- **Public forms:** bot trap, minimum fill time, and a limit per connection (6 per hour on web forms, 60 per hour at an open house tablet).
+- **Stored passwords** (email, IMAP, Twilio) are encrypted. The app refuses to save them unencrypted. On your computer the key lives in `data/secret.key`; keep it with your database if you move computers.
+- **Activity log** (More → Activity log, owner only): sign-ins, refused access, exports, backups, deletions (with what was deleted), setting changes (names only, never values), team changes and broadcasts.
+- **Database upgrades** are versioned (`migrations.py`). On your computer the app copies `data/outreach.db` to `data/backups/` before every upgrade.
+
+### Forgot the owner password?
+In Vercel, set `ADMIN_PASSWORD` to a new strong password and add `ADMIN_PASSWORD_RESET=1`, redeploy, sign in, change your password under More → Change my password, then delete `ADMIN_PASSWORD_RESET` and redeploy.
+
+### Rotating the secret key
+1. In Vercel, add `SECRET_KEY_PREVIOUS` with the current `SECRET_KEY` value.
+2. Change `SECRET_KEY` to a new random value (32+ characters) and redeploy. Everyone has to sign in again.
+3. The app re-encrypts stored passwords with the new key when it starts (or Settings → Security → Re-encrypt).
+4. Delete `SECRET_KEY_PREVIOUS` and redeploy.
 
 ## Your data
 
@@ -70,4 +93,14 @@ Follow-ups then run daily at about 10 a.m. Eastern (see `vercel.json`) and whene
   - Printable listing flyers.
   - A fair housing wording checker.
 - **Phase 6, rentals (Rentals):** rental listings, automatic matching to renters by budget and area, emailing matches, showings, applications (with a fair-screening reminder), and leases with a reminder 60 days before they end. Mark a property "my own rental" to track your own rentals.
-- **Phase 7, team (More → Team):** owner, assistant and agent logins. Agents only see their own contacts and deals, and assistants can't see money or settings. New web and open house leads can be routed to you, rotated between agents, or sent to one agent. Notes and calls record who made them.
+- **Phase 7, team (More → Team):** team logins with roles (see "Security and access"). Agents only see their own contacts and deals; only the owner sees money, settings, backups and the activity log. New web and open house leads can be routed to you, rotated between agents, or sent to one agent. Notes and calls record who made them.
+
+## For developers
+
+```
+pip install -r requirements.txt -r requirements-dev.txt
+pytest                      # SQLite
+TEST_DATABASE_URL=postgresql://user@host/postgres pytest   # also runs the Postgres tests
+```
+
+Tests never send email or texts. Progress, decisions and next steps are in `PROGRESS.md`.

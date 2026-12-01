@@ -38,7 +38,7 @@
     <option value="next" {{ 'selected' if args.get('sort')=='next' }}>Sort: next automated step</option>
     <option value="name" {{ 'selected' if args.get('sort')=='name' }}>Sort: name</option>
   </select>
-  {% if team_users and (not me or me.role != 'agent') %}
+  {% if team_users and can('contacts.assign') %}
   <select name="assigned"><option value="">Anyone</option><option value="none" {{ 'selected' if args.get('assigned')=='none' }}>Owner / unassigned</option>
     {% for u in team_users %}<option value="{{ u.id }}" {{ 'selected' if args.get('assigned')==u.id|string }}>{{ u.name }}</option>{% endfor %}</select>
   {% endif %}
@@ -46,7 +46,7 @@
   {% if args %}<a class="small" href="{{ url_for('leads') }}">Clear</a>{% endif %}
 </form>
 
-<form method="post" action="{{ url_for('leads_bulk') }}">
+<form method="post" action="{{ url_for('leads_bulk') }}">{{ csrf_field() }}
 <div class="card flush">
   <table>
     <thead>
@@ -89,7 +89,7 @@
     {% for q in seqs %}<option value="seq:{{ q.id }}">Start: {{ q.name }}</option>{% endfor %}
     <option value="stop">Stop follow-up</option>
     {% for k, v in TYPES %}<option value="role:{{ k }}">Add tag: {{ v }}</option>{% endfor %}
-    {% if team_users and (not me or me.role != 'agent') %}<option value="assign:">Assign to: owner (me)</option>{% for u in team_users %}<option value="assign:{{ u.id }}">Assign to: {{ u.name }}</option>{% endfor %}{% endif %}
+    {% if team_users and can('contacts.assign') %}<option value="assign:">Assign to: owner (me)</option>{% for u in team_users %}<option value="assign:{{ u.id }}">Assign to: {{ u.name }}</option>{% endfor %}{% endif %}
     {% for k, v in STATUSES %}<option value="status:{{ k }}">Set status: {{ v }}</option>{% endfor %}
     <option value="delete">Delete</option>
   </select>

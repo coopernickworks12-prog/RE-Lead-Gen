@@ -17,11 +17,21 @@
           <li>Click <strong>Create Database</strong>, choose <strong>Neon (Postgres)</strong>, pick the free plan, and connect it to this project.</li>
           <li>Redeploy the project (Deployments → ⋯ → Redeploy), or ask Claude to redeploy it.</li>
         </ol>
+      {% elif error == 'no_secret_key' %}
+        <p>This online copy needs a <code>SECRET_KEY</code> before it can start. It signs your login and encrypts stored email and Twilio passwords.</p>
+        <ol class="small">
+          <li>In Vercel, open the project → <strong>Settings → Environment Variables</strong>.</li>
+          <li>Add <code>SECRET_KEY</code> with a long random value (at least 32 characters) for Production and Preview.</li>
+          <li>Redeploy.</li>
+        </ol>
+      {% elif error == 'local_remote' %}
+        <p>This copy is running on your own computer without a login, so it only opens from that computer.</p>
+        <p class="small">To use it from another device, open it on the computer itself and set a login password under <strong>Settings → Login</strong>.</p>
       {% elif error == 'no_password' %}
         <p>This dashboard needs a login password before it can be used online. Add an <code>ADMIN_PASSWORD</code> environment variable to the project in Vercel and redeploy.</p>
       {% else %}
-        <p>The app couldn't connect to its database.</p>
-        <p class="small muted" style="white-space:pre-wrap">{{ error }}</p>
+        <p>The app couldn't connect to or update its database. It will try again when you reload this page.</p>
+        <p class="small muted">If this keeps happening, check the project's logs in Vercel.</p>
       {% endif %}
     </div>
   </div>

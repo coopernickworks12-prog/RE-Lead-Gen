@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log out · Hub</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="capture-body">
+  <div class="capture" style="max-width:380px">
+    <form method="post" class="card">{{ csrf_field() }}
+      <h1>Log out?</h1>
+      <button class="btn primary">Log out</button>
+      <a class="btn" href="/">Cancel</a>
+    </form>
+  </div>
+</body>
+</html>

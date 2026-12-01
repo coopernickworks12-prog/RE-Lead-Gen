@@ -11,6 +11,8 @@ from flask import Response, abort, flash, g, redirect, render_template, request,
 
 from phase3_pipeline import commission
 from util import now_utc, tz_of
+import audit
+import security
 from web import commit, local_today, now_iso, to_cents, to_date, to_float
 
 EXPENSE_CATEGORIES = [
@@ -132,7 +134,15 @@ def init(app):
                     flash("Trip saved.", "ok")
             elif a in ("del_expense", "del_income", "del_mileage"):
                 table = {"del_expense": "expenses", "del_income": "incomes", "del_mileage": "mileage"}[a]
-                g.db.execute(f"DELETE FROM {table} WHERE id=?", (int(f["id"]),))
+                if not (f.get("id") or "").isdigit():
+                    abort(400)
+                row = g.db.execute(f"SELECT * FROM {table} WHERE id=?", (int(f["id"]),)).fetchone()
+                if row:
+                    # keep a copy of what was deleted, so the books stay traceable
+                    snap = {k: row[k] for k in row.keys() if k in ("date", "category", "vendor", "source", "amount_cents",
+                                                                  "miles_tenths", "purpose", "notes")}
+                    audit.log(f"finance.{table}_deleted", entity=table, entity_id=row["id"], detail=str(snap))
+                    g.db.execute(f"DELETE FROM {table} WHERE id=?", (row["id"],))
             commit()
             return redirect(url_for("money", year=request.args.get("year")) + (f"#{a.replace('del_', '')}" if a else ""))
         year = int(request.args.get("year") or local_today().year)
@@ -141,10 +151,21 @@ def init(app):
 
     @app.route("/money/export/<kind>.csv")
     def money_export(kind):
-        year = int(request.args.get("year") or local_today().year)
+        try:
+            year = int(request.args.get("year") or local_today().year)
+        except ValueError:
+            abort(400)
         m = summary(g.db, g.s, year)
         buf = io.StringIO()
-        w = csv.writer(buf)
+
+        class _SafeWriter:
+            def __init__(self, inner):
+                self.inner = inner
+
+            def writerow(self, row):
+                self.inner.writerow([security.csv_safe(v) for v in row])
+
+        w = _SafeWriter(csv.writer(buf))
         if kind == "expenses":
             w.writerow(["date", "category", "vendor", "amount", "notes"])
             for e in m["expenses"]:
@@ -163,5 +184,6 @@ def init(app):
                 w.writerow([i["date"], i["source"], "", "", "", "", f"{i['amount_cents'] / 100:.2f}", ""])
         else:
             abort(404)
+        audit.log("export.finance", detail=f"{kind} {year}")
         return Response(buf.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": f"attachment; filename={kind}-{year}.csv"})

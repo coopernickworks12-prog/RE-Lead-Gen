@@ -12,6 +12,9 @@ from flask import abort, flash, g, redirect, render_template, request, url_for
 import compliance
 import core
 import engine
+import audit
+import permissions
+import security
 from web import commit, local_today, now_iso, to_date
 
 TEMPLATES = [
@@ -133,7 +136,11 @@ def init(app):
             flash("Added to your content calendar.", "ok")
             return redirect(url_for("marketing") + "#calendar")
         elif request.method == "POST" and request.form.get("action") in ("calendar_status", "calendar_delete"):
+            if not (request.form.get("id") or "").isdigit():
+                abort(400)
             cid = int(request.form["id"])
+            if request.form.get("action") == "calendar_status" and request.form.get("status") not in dict(STATUSES):
+                abort(400)
             if request.form["action"] == "calendar_delete":
                 g.db.execute("DELETE FROM content_items WHERE id=?", (cid,))
             else:
@@ -178,6 +185,8 @@ def init(app):
             subject = f.get("subject", "").strip() or f"{d['area']} market update: {d['month']}"
             flags = compliance.fair_housing_flags(email + "\n" + (d.get("take") or ""))
             if f.get("action") == "send":
+                if not permissions.can("broadcasts.send"):
+                    security.deny()
                 kinds = [k for k, _ in AUDIENCES if f.get(f"aud_{k}")]
                 if flags and not f.get("fh_reviewed"):
                     flash("Not sent. Review the fair housing warnings first, then tick “I've reviewed” and send again.", "error")
@@ -190,6 +199,8 @@ def init(app):
                     bid = cur.lastrowid
                     for r in ids:
                         g.db.execute("INSERT INTO broadcast_recipients(broadcast_id, lead_id, status) VALUES(?,?,'pending')", (bid, r["id"]))
+                    audit.log("broadcast.queued", entity="broadcast", entity_id=bid,
+                              detail=f"{len(ids)} recipients; groups {','.join(kinds)}")
                     commit()
                     n = engine.run_broadcasts(max_seconds=20)
                     left = g.db.execute("SELECT COUNT(*) FROM broadcast_recipients WHERE broadcast_id=? AND status='pending'", (bid,)).fetchone()[0]
@@ -207,6 +218,8 @@ def init(app):
         p = core.get_property(g.db, pid)
         if not p:
             abort(404)
+        if not permissions.can_see_property(g.db, pid):
+            security.deny()
         highlights = [h.strip("•- ").strip() for h in (p.get("highlights") or "").splitlines() if h.strip()]
         flags = compliance.fair_housing_flags("\n".join(highlights) + "\n" + (p.get("notes") or ""))
         return render_template("flyer.html", p=p, highlights=highlights, flags=flags)

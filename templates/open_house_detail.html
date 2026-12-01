@@ -19,7 +19,7 @@
   <div class="btn-row">
     <a class="btn primary" href="{{ url_for('open_house_detail', oh_id=oh.id, print=1) }}">Print sign-in sheet</a>
     <a class="btn" href="{{ url }}" target="_blank">Open sign-in page</a>
-    <form class="inline" method="post"><input type="hidden" name="action" value="delete"><button class="btn danger" data-confirm="Delete this open house? Visitors stay in your contacts.">Delete</button></form>
+    <form class="inline" method="post">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><button class="btn danger" data-confirm="Delete this open house? Visitors stay in your contacts.">Delete</button></form>
   </div>
 </div>
 <div class="grid g-side">

@@ -2,7 +2,7 @@
 {% block title %}Match columns · Hub{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Match columns</h1><div class="muted">{{ filename }} · {{ count }} rows</div></div></div>
-<form method="post" action="{{ url_for('import_confirm') }}">
+<form method="post" action="{{ url_for('import_confirm') }}">{{ csrf_field() }}
   <input type="hidden" name="token" value="{{ token }}">
   <input type="hidden" name="filename" value="{{ filename }}">
   <div class="grid g2">

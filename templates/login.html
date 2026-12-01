@@ -8,7 +8,7 @@
 </head>
 <body class="capture-body">
   <div class="capture" style="max-width:380px">
-    <form method="post" class="card">
+    <form method="post" class="card">{{ csrf_field() }}
       <h1>Log in</h1>
       {% with msgs = get_flashed_messages(with_categories=true) %}
         {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}

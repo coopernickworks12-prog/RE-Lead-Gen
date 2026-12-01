@@ -2,6 +2,21 @@
 
 Run these with **preview mode on** in Settings, so nothing is actually sent.
 
+## Automated tests
+
+`pytest` runs about 140 checks: login rules, every role against every page, "change the number in the address bar" attempts on contacts, deals, tasks, appointments, analyses, properties and rentals, forged-form protection, public form limits, encrypted passwords, the activity log, and database upgrades from the old format on SQLite and Postgres. Set `TEST_DATABASE_URL` to include Postgres.
+
+## Upgrade phase 1: security (on the preview link)
+Remember: the preview uses your live database.
+1. Open the preview link in a private window. You should land on the login page, not the dashboard.
+2. Sign in with the wrong password: "Wrong email or password". Then the right one (email blank). If your password is under 12 characters you'll be asked to pick a new one; do it.
+3. More → **Activity log**: your sign-in and the failed attempt are listed.
+4. More → **Team**: add a test agent with a 12+ character password. (On the preview only Owner/Administrator/Agent can be given out.) Assign one contact to them.
+5. In another private window, sign in as the agent. They see only that contact. Note another contact's number from your owner window and type `/leads/<that number>` in the agent's address bar: "Not available". Money, Settings, Team changes and the activity log are blocked.
+6. As the agent, click **Log out**, then try the Back button: you're asked to sign in.
+7. Settings → **Security → Sign out everywhere else**: your other window is signed out.
+8. Deactivate the test agent and un-assign the contact.
+
 ## Phase 2: deal analyzer
 1. **Analyzer → New analysis.** Enter a real Sarasota listing: price, repairs and ARV, plus tax and insurance from the county appraiser and a quote. Save.
 2. Check the numbers make sense. Change the down payment to 100% and confirm the loan payment drops to $0.
@@ -39,7 +54,7 @@ Run these with **preview mode on** in Settings, so nothing is actually sent.
 
 ## Phase 7: team
 1. **Settings:** set your own login password first.
-2. **More → Team:** add a test agent (any email, temporary password 10+ characters).
+2. **More → Team:** add a test agent (any email, temporary password 12+ characters).
 3. Assign one contact to them. Set lead routing to "Always to [agent]".
 4. Open a private browser window and log in as the agent. They should see only their contact, and Money and Settings should be blocked.
 5. Submit a web form as a new lead. It should be assigned to the agent.
