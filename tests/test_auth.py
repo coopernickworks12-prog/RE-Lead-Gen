@@ -242,3 +242,53 @@ def test_cron_needs_the_secret(hosted_app):
     assert c.get("/api/cron?key=cron-secret-for-tests-0123456789").status_code == 401  # no secrets in addresses
     r = c.get("/api/cron", headers={"Authorization": "Bearer cron-secret-for-tests-0123456789"})
     assert r.status_code == 200
+
+
+# ---------------------------------------------------------------- remember me
+def _cookie_header(r):
+    return ";".join(r.headers.getlist("Set-Cookie"))
+
+
+def test_without_remember_me_cookie_ends_with_browser(hosted_app):
+    c = hosted_app.test_client()
+    r = login_owner(c)
+    assert "Expires=" not in _cookie_header(r)  # a browser-session cookie
+    _age_session(c, login_at=13, seen=0)
+    assert c.get("/leads").status_code == 302
+
+
+def test_remember_me_keeps_you_signed_in(hosted_app):
+    c = hosted_app.test_client()
+    r = post(c, "/login", {"email": "", "password": OWNER_PW, "remember": "1"})
+    assert r.status_code == 302 and "Expires=" in _cookie_header(r)
+    _age_session(c, login_at=24 * 20, seen=24 * 2)  # signed in 20 days ago, used 2 days ago
+    assert c.get("/leads").status_code == 200
+    assert any("remember me" in (r["detail"] or "") for r in sql("SELECT detail FROM audit_events WHERE action='login.success'"))
+
+
+def test_remember_me_still_expires(hosted_app):
+    c = hosted_app.test_client()
+    post(c, "/login", {"email": "", "password": OWNER_PW, "remember": "1"})
+    _age_session(c, login_at=24 * 31, seen=0)  # past 30 days
+    assert c.get("/leads").status_code == 302
+    c2 = hosted_app.test_client()
+    post(c2, "/login", {"email": "", "password": OWNER_PW, "remember": "1"})
+    _age_session(c2, login_at=24 * 10, seen=24 * 8)  # unused for over a week
+    assert c2.get("/leads").status_code == 302
+
+
+def test_remember_me_is_still_revoked_by_sign_out_everywhere(hosted_app):
+    a, b = hosted_app.test_client(), hosted_app.test_client()
+    post(a, "/login", {"email": "", "password": OWNER_PW, "remember": "1"})
+    login_owner(b)
+    post(b, "/settings", {"action": "signout_everywhere"})
+    assert a.get("/leads").status_code == 302
+
+
+def test_remembered_team_member_is_signed_out_when_deactivated(hosted_app):
+    u = make_user("agent")
+    c = hosted_app.test_client()
+    post(c, "/login", {"email": u["email"], "password": u["password"], "remember": "1"})
+    assert c.get("/leads").status_code == 200
+    sql("UPDATE users SET active=0 WHERE id=?", (u["id"],))
+    assert c.get("/leads").status_code == 302

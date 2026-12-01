@@ -122,7 +122,7 @@
     <legend>Login</legend>
     <p class="small">Owner password: <strong>{{ 'set' if owner_pw_set else 'not set' }}</strong>. <a href="{{ url_for('account_password') }}">{{ 'Change password' if owner_pw_set else 'Set a password' }}</a></p>
     {% if hosted_login %}
-      <div class="help">The online version always requires a login. Sessions end after 12 hours, or 3 hours without activity.</div>
+      <div class="help">The online version always requires a login. Sessions end when the browser closes, after 12 hours, or after 3 hours without activity, unless you tick "Remember me" when you sign in (30 days on that device, signed out after a week without use).</div>
     {% else %}
       <label class="check"><input type="checkbox" name="require_login" {{ 'checked' if s.login_off != '1' and owner_pw_set }}> Require login on this computer too</label>
       <div class="help">Without a login, the app only opens from this computer itself (not from your phone or other devices on your Wi-Fi). The online version always asks for a password.</div>

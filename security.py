@@ -21,6 +21,10 @@ from util import iso, now_utc
 
 SESSION_ABSOLUTE_HOURS = 12   # signed out 12 hours after signing in, no matter what
 SESSION_IDLE_HOURS = 3        # signed out after 3 hours without using the app
+# "Remember me" on the login page: stays signed in on that device for up to
+# 30 days, as long as it's used at least once a week.
+REMEMBER_DAYS = 30
+REMEMBER_IDLE_DAYS = 7
 MAX_FAILED_PER_IP = 8         # per 15 minutes
 MAX_FAILED_PER_ACCOUNT = 10   # per 15 minutes, across all IPs
 MIN_PASSWORD_LENGTH = 12
@@ -122,10 +126,13 @@ def password_fingerprint(password_hash):
 
 
 # ---------------------------------------------------------------- sessions
-def start_session(settings, user=None, weak_password=False):
-    """Call after a correct password. A brand-new session (no fixation)."""
+def start_session(settings, user=None, weak_password=False, remember=False):
+    """Call after a correct password. A brand-new session (no fixation).
+    Without "remember me" the cookie is deleted when the browser closes."""
     session.clear()
-    session.permanent = True
+    session.permanent = bool(remember)
+    if remember:
+        session["remember"] = True
     now = now_utc()
     session["login_at"] = iso(now)
     session["seen"] = iso(now)
@@ -154,8 +161,11 @@ def load_principal(conn, settings):
         seen = parse_iso(session.get("seen")) or login_at
     except (TypeError, ValueError):
         login_at = seen = None
-    if (not login_at or now - login_at > dt.timedelta(hours=SESSION_ABSOLUTE_HOURS)
-            or now - seen > dt.timedelta(hours=SESSION_IDLE_HOURS)):
+    if session.get("remember"):
+        max_age, max_idle = dt.timedelta(days=REMEMBER_DAYS), dt.timedelta(days=REMEMBER_IDLE_DAYS)
+    else:
+        max_age, max_idle = dt.timedelta(hours=SESSION_ABSOLUTE_HOURS), dt.timedelta(hours=SESSION_IDLE_HOURS)
+    if not login_at or now - login_at > max_age or now - seen > max_idle:
         end_session("expired")
         return
     if session.get("uid"):

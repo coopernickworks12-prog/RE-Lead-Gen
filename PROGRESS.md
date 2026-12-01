@@ -10,7 +10,8 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 | Upgrade phase | Branch | State |
 |---|---|---|
 | 1. Critical foundation (security) | `phase-1-security` | **Live** (merged into main 2026-12-01 after owner approval) |
-| 2. UI and CRM | `phase-2-ui-crm` | **Built and tested. Waiting for owner review on the preview link and approval to merge.** |
+| 2. UI and CRM | `phase-2-ui-crm` | **Live** (merged into main 2026-12-01 after owner approval) |
+| Extra: "Remember me" login | `remember-me` | Built and tested; waiting for approval to merge |
 | 3. BI and automation | — | Not started |
 | 4. Property and transaction intelligence | — | Not started |
 | 5. Investment portfolio | — | Not started |
@@ -18,9 +19,14 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 
 ## Exact next step
 
-1. Owner tests the `phase-2-ui-crm` preview with TESTING.md → "Upgrade phase 2".
-2. On approval: merge `phase-2-ui-crm` into `main` (fast-forward from 6ec7b4d).
-3. Then start phase 3 (BI and automation) on branch `phase-3-automation`.
+1. Owner approves `remember-me` → merge into `main` (fast-forward from 61afe50).
+2. Then, when the owner asks, start phase 3 (BI and automation) on branch `phase-3-automation`.
+
+## "Remember me" (2026-12-01)
+Login checkbox. Unticked: browser-session cookie (ends when the browser closes) plus the 12 h absolute / 3 h idle
+limits. Ticked: persistent cookie, 30 days absolute / 7 days idle (security.REMEMBER_DAYS / REMEMBER_IDLE_DAYS).
+Password change, "sign out everywhere" and deactivation still end remembered sessions. Flask's
+PERMANENT_SESSION_LIFETIME is now 30 days (the cookie ceiling); the shorter limits are enforced in security.load_principal.
 
 ## Environment facts (checked 2026-12-01)
 

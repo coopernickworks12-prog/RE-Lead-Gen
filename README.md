@@ -68,7 +68,7 @@ Follow-ups then run daily at about 10 a.m. Eastern (see `vercel.json`) and whene
 
 - **Login:** the online version always requires a login. "No login" mode exists only on your own computer, and even there only for the computer itself (not phones or other devices on your Wi-Fi).
 - **Passwords:** at least 12 characters, not a common password. Stored only as one-way hashes. 8 wrong tries from one address, or 10 on one account, lock sign-in for 15 minutes.
-- **Sessions:** end 12 hours after sign-in, or after 3 hours without activity. Changing a password signs out every other device; **Settings → Security → Sign out everywhere else** does the same for the owner.
+- **Sessions:** end when you close the browser, 12 hours after sign-in, or after 3 hours without activity. Tick **Remember me** on the login page to stay signed in on that device for up to 30 days (signed out after a week without use); don't tick it on a shared computer. Changing a password signs out every other device; **Settings → Security → Sign out everywhere else** does the same for the owner.
 - **Roles** (More → Team): Owner/Broker, Administrator, Agent, Transaction coordinator, Marketing assistant, Property manager, Investment manager. What each can see is defined in one file, `permissions.py`, and checked on the server for every page, form and record. Agents only reach the contacts, deals and analyses that are theirs, even if they type another record's number into the address bar.
 - **Forged forms:** every form carries a secret token (CSRF protection), and posts from other websites are refused.
 - **Public forms:** bot trap, minimum fill time, and a limit per connection (6 per hour on web forms, 60 per hour at an open house tablet).

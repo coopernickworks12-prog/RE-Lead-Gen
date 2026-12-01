@@ -54,7 +54,8 @@ app.jinja_env.globals["csrf_token"] = security.csrf_token
 app.jinja_env.globals["can"] = permissions.can
 app.jinja_env.globals["ROLE_LABELS"] = permissions.ROLE_LABELS
 app.config.update(
-    PERMANENT_SESSION_LIFETIME=dt.timedelta(hours=security.SESSION_ABSOLUTE_HOURS),
+    # Upper limit for "remember me" cookies; shorter limits are checked on the server (security.load_principal).
+    PERMANENT_SESSION_LIFETIME=dt.timedelta(days=security.REMEMBER_DAYS),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     MAX_CONTENT_LENGTH=4 * 1024 * 1024,
@@ -262,10 +263,11 @@ def login():
         commit()
         if good:
             weak = security.password_problem(typed, (user or {}).get("name", ""), email) is not None
-            security.start_session(g.s, user=user, weak_password=weak)
+            remember = request.form.get("remember") == "1"
+            security.start_session(g.s, user=user, weak_password=weak, remember=remember)
             g.user = {k: v for k, v in user.items() if k != "password_hash"} if user else None
             g.owner_session = not user
-            audit.log("login.success")
+            audit.log("login.success", detail="remember me (30 days)" if remember else "")
             if weak:
                 return redirect(url_for("account_password"))
             nxt = request.args.get("next") or "/"
