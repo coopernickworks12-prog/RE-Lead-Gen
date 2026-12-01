@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import channel_label %}
+{% block title %}{{ seq.name }} · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="small" href="{{ url_for('sequences') }}">← All sequences</a><h1>{{ seq.name }}</h1></div>
+  <form method="post"><input type="hidden" name="action" value="delete"><button class="btn danger" data-confirm="Delete this sequence? Leads on it will stop receiving follow-ups.">Delete sequence</button></form>
+</div>
+
+<div class="grid g-side">
+  <div>
+    {% for st in steps %}
+    <form method="post" class="step">
+      <input type="hidden" name="action" value="save_step">
+      <input type="hidden" name="step_id" value="{{ st.id }}">
+      <div class="head" style="margin-bottom:8px">
+        <strong>Step {{ loop.index }}</strong>
+        <span class="small muted">Day</span><input type="number" name="day_offset" min="0" value="{{ st.day_offset }}" style="width:70px">
+        <select name="channel" style="width:auto">
+          {% for c in ['email','sms','call'] %}<option value="{{ c }}" {{ 'selected' if st.channel==c }}>{{ channel_label(c) }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field"><input type="text" name="subject" value="{{ st.subject }}" placeholder="{{ 'Subject' if st.channel=='email' else ('Task title' if st.channel=='call' else '(not used for texts)') }}"></div>
+      <div class="field"><textarea name="body" style="min-height:{{ '70px' if st.channel != 'email' else '150px' }}" placeholder="{{ 'Talking points' if st.channel=='call' else 'Message' }}">{{ st.body }}</textarea>
+        {% if st.channel == 'sms' %}<div class="help">{{ st.body|length }} characters. Keep texts short (under ~300) and always say who you are.</div>{% endif %}</div>
+      {% if st.flags %}<div class="fh"><strong>Fair housing check:</strong> {% for f in st.flags %}“{{ f.phrase }}”: {{ f.why }}. {{ f.tip }}.{{ ' ' if not loop.last }}{% endfor %}</div>{% endif %}
+      <details class="small"><summary class="muted">Preview with sample contact</summary>
+        {% if st.preview_subject %}<p><strong>{{ st.preview_subject }}</strong></p>{% endif %}<pre>{{ st.preview_body }}</pre></details>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="btn sm primary">Save step</button>
+        <button class="btn sm danger" name="delete_step" value="1" data-confirm="Delete this step?">Delete</button>
+      </div>
+    </form>
+    {% endfor %}
+
+    <form method="post" class="step" style="border-style:dashed">
+      <input type="hidden" name="action" value="save_step">
+      <div class="head" style="margin-bottom:8px">
+        <strong>Add a step</strong>
+        <span class="small muted">Day</span><input type="number" name="day_offset" min="0" value="{{ (steps[-1].day_offset + 7) if steps else 0 }}" style="width:70px">
+        <select name="channel" style="width:auto"><option value="email">Email</option><option value="sms">Text</option><option value="call">Call task</option></select>
+      </div>
+      <div class="field"><input type="text" name="subject" placeholder="Subject (email) or task title (call)"></div>
+      <div class="field"><textarea name="body" placeholder="Hi {first_name}, …"></textarea></div>
+      <button class="btn sm">Add step</button>
+    </form>
+  </div>
+
+  <div>
+    <form method="post" class="card" style="margin-bottom:16px">
+      <input type="hidden" name="action" value="meta">
+      <h2>Settings</h2>
+      <div class="field"><label>Name</label><input type="text" name="name" value="{{ seq.name }}"></div>
+      <div class="field"><label>For</label><select name="lead_type">
+        {% for k, v in TYPES %}{% if k not in ['past_client','sphere','referral_partner'] %}<option value="{{ k }}" {{ 'selected' if seq.lead_type==k }}>{{ v }}</option>{% endif %}{% endfor %}</select></div>
+      <div class="field"><label>Audience</label><select name="audience">
+        <option value="inbound" {{ 'selected' if seq.audience=='inbound' }}>Leads who reached out to me</option>
+        <option value="cold" {{ 'selected' if seq.audience=='cold' }}>Cold / prospecting leads</option>
+        <option value="any" {{ 'selected' if seq.audience=='any' }}>Anyone</option></select></div>
+      <div class="field"><label>Use for these lead sources</label>
+        <label class="check"><input type="checkbox" name="sources" value="*" {{ 'checked' if '*' in seq_sources }}> Any source (fallback)</label>
+        {% for k, v, t in SOURCES %}{% if t in ['both', seq.lead_type] or (t == 'buyer' and seq.lead_type in ['renter','investor']) %}
+        <label class="check"><input type="checkbox" name="sources" value="{{ k }}" {{ 'checked' if k in seq_sources }}> {{ v }}</label>
+        {% endif %}{% endfor %}
+      </div>
+      <label class="check field"><input type="checkbox" name="active" {{ 'checked' if seq.active }}> Active</label>
+      <button class="btn primary">Save</button>
+    </form>
+    <div class="card">
+      <h2>Merge fields</h2>
+      <p class="small muted">These get replaced with each lead's details.</p>
+      <div class="small" style="line-height:2">{% for f in merge_fields %}<code>{{ '{' ~ f ~ '}' }}</code> {% endfor %}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

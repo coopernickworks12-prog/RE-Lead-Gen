@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_macros.html" import lead_name %}
+{% block title %}{{ p.address }} · Rental{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="small" href="{{ url_for('rentals') }}">← Rentals</a><h1>{{ p.address }}</h1>
+    <div class="muted">{{ p.city }} · {{ p.rent|usd if p.rent else 'rent not set' }}/mo{% if p.available_date %} · available {{ p.available_date|datefmt }}{% endif %}{% if p.pets %} · pets: {{ p.pets }}{% endif %}{% if landlord %} · landlord <a href="{{ url_for('lead_detail', lead_id=landlord.id) }}">{{ landlord.first_name }} {{ landlord.last_name }}</a>{% endif %}{% if not p.for_rent %} · <span class="pill dry">not listed</span>{% endif %}</div></div>
+  <div class="btn-row"><a class="btn" href="{{ url_for('property_detail', pid=p.id) }}">Edit property</a><a class="btn" href="{{ url_for('flyer', pid=p.id) }}" target="_blank">Flyer</a><a class="btn" href="{{ url_for('analyzer_new', property_id=p.id) }}">Analyze</a></div>
+</div>
+<div class="grid g-side">
+  <div>
+    <form method="post" class="card flush" style="margin-bottom:16px">
+      <input type="hidden" name="action" value="email_matches">
+      <div style="padding:14px 16px 0" class="card-head"><h2>Matching renters ({{ matches|length }})</h2><button class="btn sm primary">Email selected</button></div>
+      <table>
+        <thead><tr><th><input type="checkbox" data-check-all=".m"></th><th>Renter</th><th>Budget</th><th>Area</th><th>Timeframe</th></tr></thead>
+        <tbody>
+        {% for r in matches %}
+          <tr><td><input class="m" type="checkbox" name="match_ids" value="{{ r.id }}" {{ 'disabled' if not r.email or r.opted_out_email }}></td>
+            <td><a href="{{ url_for('lead_detail', lead_id=r.id) }}">{{ lead_name(r) }}</a>{% if not r.email %} <span class="small muted">(no email)</span>{% endif %}</td>
+            <td>{{ r.price_max|usd if r.price_max else '—' }}</td><td class="small">{{ r.area or '—' }}</td><td class="small">{{ (r.timeframe_months ~ ' mo') if r.timeframe_months is not none else '—' }}</td></tr>
+        {% else %}<tr><td colspan="5" class="empty" style="padding:16px">No renters match the rent and city yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </form>
+
+    <div class="card flush" style="margin-bottom:16px">
+      <div style="padding:14px 16px 0"><h2>Applications</h2></div>
+      <table>
+        <thead><tr><th>Applicant</th><th>Submitted</th><th>Status</th><th>Notes</th></tr></thead>
+        <tbody>
+        {% for ap in apps %}
+          <tr><td>{% if ap.lead_id %}<a href="{{ url_for('lead_detail', lead_id=ap.lead_id) }}">{{ ap.first_name }} {{ ap.last_name }}</a>{% endif %}</td><td class="small">{{ ap.submitted_at|datefmt }}</td>
+            <td><form method="post" class="inline"><input type="hidden" name="action" value="app_status"><input type="hidden" name="id" value="{{ ap.id }}">
+              <select name="status" onchange="this.form.submit()" style="width:auto" class="small">{% for k, v in APP_STATUSES %}<option value="{{ k }}" {{ 'selected' if ap.status==k }}>{{ v }}</option>{% endfor %}</select></form></td>
+            <td class="small">{{ ap.notes }}</td></tr>
+        {% else %}<tr><td colspan="4" class="empty" style="padding:16px">No applications yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Showings</h2>
+      {% for a in showings %}<div class="small" style="padding:5px 0;border-bottom:1px solid var(--line)">{{ a.starts_at|local('%a %b %-d, %-I:%M %p') }} · {{ a.first_name or '' }} {{ a.last_name or '' }} · <span class="pill">{{ a.status }}</span> · <a href="{{ gcal_link(a, a) }}" target="_blank" rel="noopener">calendar</a></div>
+      {% else %}<div class="empty">None yet.</div>{% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>Leases</h2>
+      {% for ls in leases %}<div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)">{{ ls.t_first or '' }} {{ ls.t_last or '' }} · {{ ls.start_date|datefmt }} – {{ ls.end_date|datefmt }} · {{ ls.rent|usd if ls.rent else '' }}/mo · <span class="pill">{{ ls.status }}</span>
+        {% if ls.status == 'active' %}<form method="post" class="inline"><input type="hidden" name="action" value="lease_end"><input type="hidden" name="id" value="{{ ls.id }}">
+          <button class="btn sm" name="status" value="renewed">Renewed</button><button class="btn sm" name="status" value="ended">Ended</button></form>{% endif %}</div>
+      {% else %}<div class="empty">No leases yet.</div>{% endfor %}
+    </div>
+  </div>
+  <div>
+    <form method="post" class="card" style="margin-bottom:16px">
+      <input type="hidden" name="action" value="showing"><h2>Book a showing</h2>
+      <div class="field"><select name="lead_id"><option value="">(no contact)</option>{% for r in renters %}<option value="{{ r.id }}">{{ r.first_name }} {{ r.last_name }}</option>{% endfor %}</select></div>
+      <div class="field"><input type="datetime-local" name="when"></div>
+      <button class="btn sm">Book showing</button>
+    </form>
+    <form method="post" class="card" style="margin-bottom:16px">
+      <input type="hidden" name="action" value="application"><h2>Log an application</h2>
+      <div class="field"><select name="lead_id"><option value="">(choose renter)</option>{% for r in renters %}<option value="{{ r.id }}">{{ r.first_name }} {{ r.last_name }}</option>{% endfor %}</select></div>
+      <div class="field"><input type="date" name="submitted_at"></div>
+      <div class="field"><input type="text" name="notes" placeholder="Notes (income, move-in date…)"></div>
+      <p class="help">Use the same written screening criteria for every applicant. Don't note anything about protected classes (race, religion, family status, disability, etc.).</p>
+      <button class="btn sm">Add application</button>
+    </form>
+    <form method="post" class="card">
+      <input type="hidden" name="action" value="lease"><h2>Record a lease</h2>
+      <div class="field"><label>Tenant</label><select name="tenant_lead_id"><option value="">(none)</option>{% for r in renters %}<option value="{{ r.id }}">{{ r.first_name }} {{ r.last_name }}</option>{% endfor %}</select></div>
+      <div class="fields"><div class="field"><label>Start</label><input type="date" name="start_date"></div><div class="field"><label>End</label><input type="date" name="end_date"></div></div>
+      <div class="fields"><div class="field"><label>Rent</label><input type="text" name="rent" value="{{ p.rent or '' }}"></div><div class="field"><label>Deposit</label><input type="text" name="deposit"></div></div>
+      <label class="check field"><input type="checkbox" name="unlist" checked> Mark as no longer available</label>
+      <p class="help">The signed lease goes in your broker's system. This is just for your reminders.</p>
+      <button class="btn sm primary">Save lease</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

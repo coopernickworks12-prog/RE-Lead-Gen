@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Real Estate Hub{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="logo" href="{{ url_for('dashboard') }}"><span class="mark">⌂</span> Hub</a>
+      {% set ep = request.endpoint or '' %}
+      <nav class="nav">
+        <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' }}">Dashboard</a>
+        <a href="{{ url_for('leads') }}" class="{{ 'active' if ep.startswith('lead') }}">Contacts</a>
+        <a href="{{ url_for('tasks') }}" class="{{ 'active' if ep.startswith('task') }}">Tasks{% if open_task_count %}<span class="count">{{ open_task_count }}</span>{% endif %}</a>
+        <a href="{{ url_for('pipeline') }}" class="{{ 'active' if ep in ['pipeline','deal_new','deal_detail'] }}">Pipeline</a>
+        <a href="{{ url_for('analyzer_list') }}" class="{{ 'active' if ep.startswith('analyzer') }}">Analyzer</a>
+        <a href="{{ url_for('open_houses') }}" class="{{ 'active' if ep.startswith('open_house') }}">Open houses</a>
+        <a href="{{ url_for('rentals') }}" class="{{ 'active' if ep.startswith('rental') }}">Rentals</a>
+        <a href="{{ url_for('marketing') }}" class="{{ 'active' if ep in ['marketing','market_update','fair_housing_check'] }}">Marketing</a>
+        {% if not me or me.role == 'owner' %}<a href="{{ url_for('money') }}" class="{{ 'active' if ep.startswith('money') }}">Money</a>{% endif %}
+        <a href="{{ url_for('inbox') }}" class="{{ 'active' if ep == 'inbox' }}">Inbox</a>
+        <details class="more {{ 'active' if ep in ['properties','property_detail','import_leads','import_confirm','sequences','sequence_edit','settings','team'] }}">
+          <summary>More ▾</summary>
+          <div class="menu">
+            <a href="{{ url_for('properties') }}">Properties</a>
+            <a href="{{ url_for('import_leads') }}">Import contacts</a>
+            <a href="{{ url_for('sequences') }}">Follow-up sequences</a>
+            {% if not me or me.role == 'owner' %}<a href="{{ url_for('team') }}">Team</a><a href="{{ url_for('settings') }}">Settings</a>{% endif %}
+          </div>
+        </details>
+      </nav>
+      <div class="spacer"></div>
+      {% if me %}<span class="small" style="color:#cfd5e1">{{ me.name }} · {{ ROLE_LABELS[me.role] }}</span>{% endif %}
+      {% if (s.app_password or me or HOSTED) and s.login_off != '1' %}<a href="{{ url_for('logout') }}" class="small" style="color:#cfd5e1">Log out</a>{% endif %}
+    </div>
+  </header>
+  <main class="wrap">
+    {% if not outreach_allowed %}
+      <div class="banner warn"><strong>Outreach is locked</strong> until your Florida license is active under a broker. You can build lists, import contacts and preview every message, but nothing goes out and your public forms show "coming soon". Unlock it in <a href="{{ url_for('settings') }}#license">Settings → License</a>.</div>
+    {% elif s.dry_run == '1' %}
+      <div class="banner warn"><strong>Preview mode is on.</strong> Nothing is actually sent; messages are saved as previews. Turn it off in <a href="{{ url_for('settings') }}">Settings</a> when you're ready.</div>
+    {% endif %}
+    {% if setup_missing and request.endpoint != 'settings' %}
+      <div class="banner info">To finish setup, add {{ setup_missing|join(', ') }} in <a href="{{ url_for('settings') }}">Settings</a>.</div>
+    {% endif %}
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <script>
+    // select-all checkbox for tables
+    document.querySelectorAll('[data-check-all]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        document.querySelectorAll(box.dataset.checkAll).forEach(function (c) { c.checked = box.checked; });
+      });
+    });
+    // confirm dangerous buttons
+    document.querySelectorAll('[data-confirm]').forEach(function (el) {
+      el.addEventListener('click', function (e) { if (!confirm(el.dataset.confirm)) e.preventDefault(); });
+    });
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

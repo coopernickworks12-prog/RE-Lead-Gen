@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Add contact' if new else 'Edit contact' }} · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ 'Add a contact' if new else 'Edit contact' }}</h1>
+  {% if not new %}<a class="btn" href="{{ url_for('lead_detail', lead_id=lead.id) }}">Cancel</a>{% endif %}
+</div>
+<form method="post" class="card" style="max-width:860px">
+  <fieldset>
+    <legend>Basics</legend>
+    <div class="fields">
+      <div class="field"><label>Main type</label>
+        <select name="lead_type" id="lead_type">
+          {% for k, v in TYPES %}<option value="{{ k }}" {{ 'selected' if lead.lead_type==k }}>{{ v }}</option>{% endfor %}
+        </select>
+        <div class="help">Decides which follow-up they get. Past clients, sphere and referral partners get check-ins instead of sales messages.</div></div>
+      <div class="field"><label>Source</label>
+        <select name="source">{% for k, v, _ in SOURCES %}<option value="{{ k }}" {{ 'selected' if lead.source==k }}>{{ v }}</option>{% endfor %}</select></div>
+      {% if not new %}
+      <div class="field"><label>Status</label>
+        <select name="status">{% for k, v in STATUSES %}<option value="{{ k }}" {{ 'selected' if lead.status==k }}>{{ v }}</option>{% endfor %}</select></div>
+      {% endif %}
+    </div>
+    <div class="fields">
+      <div class="field"><label>First name</label><input type="text" name="first_name" value="{{ lead.first_name or '' }}"></div>
+      <div class="field"><label>Last name</label><input type="text" name="last_name" value="{{ lead.last_name or '' }}"></div>
+      <div class="field"><label>Email</label><input type="email" name="email" value="{{ lead.email or '' }}"></div>
+      <div class="field"><label>Mobile phone</label><input type="tel" name="phone" value="{{ (lead.phone|phone) if lead.phone else '' }}"></div>
+    </div>
+    <div class="field"><label>Also tag as</label>
+      <div class="btn-row">
+        {% set have = roles_of(lead) %}
+        {% for k, v in TYPES %}<label class="check" style="margin:0"><input type="checkbox" name="roles" value="{{ k }}" {{ 'checked' if k in have }}> {{ v }}</label>{% endfor %}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Relationship</legend>
+    <div class="fields">
+      <div class="field"><label>Next follow-up date</label><input type="date" name="next_follow_up" value="{{ lead.next_follow_up or '' }}"></div>
+      <div class="field"><label>Birthday <span class="muted">(month/day)</span></label><input type="text" name="birthday" placeholder="5/14" value="{{ (lead.birthday or '').replace('-', '/') }}"></div>
+      <div class="field"><label>Home anniversary <span class="muted">(closing date)</span></label><input type="date" name="home_anniversary" value="{{ lead.home_anniversary or '' }}"></div>
+    </div>
+    <label class="check field"><input type="checkbox" name="has_agent" {{ 'checked' if lead.has_agent }}>
+      <span>Working with another real estate agent <span class="muted">(no automated sales follow-up; ethics rules say not to solicit another agent's client)</span></span></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Property / search</legend>
+    <div class="fields">
+      <div class="field" style="grid-column: span 2"><label>Property address <span class="muted">(sellers)</span></label><input type="text" name="address" value="{{ lead.address or '' }}"></div>
+      <div class="field"><label>City</label><input type="text" name="city" value="{{ lead.city or '' }}"></div>
+      <div class="field"><label>State</label><input type="text" name="state" value="{{ lead.state or '' }}"></div>
+      <div class="field"><label>ZIP</label><input type="text" name="zip" value="{{ lead.zip or '' }}"></div>
+    </div>
+    <div class="fields">
+      <div class="field"><label>Area they want <span class="muted">(buyers)</span></label><input type="text" name="area" value="{{ lead.area or '' }}" placeholder="e.g. Westside, Oak Park"></div>
+      <div class="field"><label>Min price</label><input type="text" name="price_min" value="{{ lead.price_min or '' }}"></div>
+      <div class="field"><label>Max price</label><input type="text" name="price_max" value="{{ lead.price_max or '' }}"></div>
+      <div class="field"><label>Timeframe (months)</label><input type="number" min="0" name="timeframe_months" value="{{ lead.timeframe_months if lead.timeframe_months is not none else '' }}"></div>
+    </div>
+    <div class="fields">
+      <div class="field"><label>Years owned</label><input type="number" min="0" name="years_owned" value="{{ lead.years_owned if lead.years_owned is not none else '' }}"></div>
+      <div class="field"><label>Equity %</label><input type="number" min="0" max="100" name="equity_pct" value="{{ lead.equity_pct if lead.equity_pct is not none else '' }}"></div>
+      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="absentee" {{ 'checked' if lead.absentee }}> Absentee owner</label></div>
+      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="preapproved" {{ 'checked' if lead.preapproved }}> Pre-approved buyer</label></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Permission to contact</legend>
+    <label class="check field"><input type="checkbox" name="do_not_contact" {{ 'checked' if lead.do_not_contact }}>
+      <span><strong>Do not contact</strong> <span class="muted">(stops every email, text, call task and automation for this person)</span></span></label>
+    <label class="check field"><input type="checkbox" name="inbound" {{ 'checked' if lead.inbound }}>
+      <span>They reached out to me, or I already know them <span class="muted">(inquiry, referral, past client). Lets you call them even if their number is on the Do Not Call list. Leave unchecked for cold leads; the lead source decides by default.</span></span></label>
+    <label class="check field"><input type="checkbox" name="sms_consent" {{ 'checked' if lead.sms_consent }}>
+      <span>They gave me <strong>written consent to receive texts</strong> <span class="muted">(e.g. signed form, a text or email saying it's OK to text). Automated texts are only sent to leads with this checked.</span></span></label>
+    {% if not lead.sms_consent %}
+    <div class="field"><label>How did they give consent? <span class="muted">(saved as your record)</span></label><input type="text" name="consent_note" placeholder="e.g. Signed open house sheet 11/29 with texting opt-in"></div>
+    {% endif %}
+  </fieldset>
+
+  <div class="field"><label>Notes</label><textarea name="notes">{{ lead.notes or '' }}</textarea></div>
+
+  {% if new %}
+  <label class="check field"><input type="checkbox" name="enroll" checked> Start the best-matching follow-up right away <span class="muted">(only for buyers, sellers, renters, landlords and investors)</span></label>
+  {% endif %}
+  <button class="btn primary">{{ 'Add contact' if new else 'Save changes' }}</button>
+</form>
+{% endblock %}

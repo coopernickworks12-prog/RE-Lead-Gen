@@ -1,0 +1,46 @@
+# Test checklists
+
+Run these with **preview mode on** in Settings, so nothing is actually sent.
+
+## Phase 2: deal analyzer
+1. **Analyzer → New analysis.** Enter a real Sarasota listing: price, repairs and ARV, plus tax and insurance from the county appraiser and a quote. Save.
+2. Check the numbers make sense. Change the down payment to 100% and confirm the loan payment drops to $0.
+3. Pick an investor as the client and save. Open that contact: the analysis shows on their page.
+4. Click **Client summary**, then Print → Save as PDF. Check that your brokerage name is at the bottom.
+5. The dashboard's "Deal analyses" goal should go up by one.
+
+## Phase 3: pipeline and transactions
+1. Open a buyer contact → **Start a deal**. Enter an address and price.
+2. On the deal, type an effective date, tick "Fill empty dates with the usual FR/BAR defaults", and Save. The dates should fill in.
+3. Change the stage to **Under contract**. A checklist with due dates should appear.
+4. Tick a step done. Click **calendar** on another step: Google Calendar should open with the date filled in.
+5. The dashboard should show "Deal deadlines". Tomorrow morning, check that tasks appear for steps due within 2 days.
+6. Paste your broker's transaction-file link and check that the **Broker file** button opens it.
+7. Change the stage to **Closed**. The client becomes a past client, and the deal appears in Money.
+
+## Phase 4: money
+1. **Money:** the closed deal shows gross commission, net to you after split and fees, and the tax set-aside.
+2. Add an expense (for example your MLS dues) and log a trip with its miles and purpose.
+3. Click **Export CSV** for income, expenses and mileage, and open each in Excel.
+4. Set your income goal in Settings → Money and check that the goal bar updates.
+
+## Phase 5: marketing
+1. **Marketing → Just listed.** Fill in the fields, including "perfect for families". You should see a fair housing warning, and your brokerage name should be in the text.
+2. Click **Add to calendar** and check that it appears in the content calendar.
+3. **Monthly market update:** enter numbers, Preview, then Send to sphere and past clients. With preview mode on, open a sphere contact: the email appears with their own first name.
+4. Open a property → **Listing flyer** → Print.
+5. Paste an old ad into the **Fair housing checker**.
+
+## Phase 6: rentals
+1. Add two renter contacts, one with a budget below your rent.
+2. **Rentals → List a rental.** Only the renter whose budget fits should show under "Matching renters". Email them.
+3. Book a showing, log an application, change it to Approved, then **Record a lease** ending within 60 days.
+4. Tomorrow, check that a "Lease ends…" task appears.
+
+## Phase 7: team
+1. **Settings:** set your own login password first.
+2. **More → Team:** add a test agent (any email, temporary password 10+ characters).
+3. Assign one contact to them. Set lead routing to "Always to [agent]".
+4. Open a private browser window and log in as the agent. They should see only their contact, and Money and Settings should be blocked.
+5. Submit a web form as a new lead. It should be assigned to the agent.
+6. Deactivate the test agent when you're done.

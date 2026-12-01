@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Marketing · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Marketing</h1><div class="muted">Everything here gets your brokerage's licensed name and a fair housing check. No advertising until your license is active.</div></div>
+  <div class="btn-row"><a class="btn primary" href="{{ url_for('market_update') }}">Monthly market update</a><a class="btn" href="{{ url_for('properties') }}">Listing flyers</a></div>
+</div>
+<div class="grid g-side">
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <h2>Templates</h2>
+      <div class="btn-row" style="margin-bottom:12px">
+        {% for t in templates %}<a class="btn sm {{ 'primary' if tpl and tpl.key == t.key }}" href="{{ url_for('marketing', t=t.key) }}#tpl">{{ t.name }} <span class="muted">· {{ t.kind }}</span></a>{% endfor %}
+      </div>
+      {% if tpl %}
+      <form method="post" id="tpl">
+        <input type="hidden" name="action" value="render"><input type="hidden" name="t" value="{{ tpl.key }}">
+        {% for f in tpl.fields %}<div class="field"><label>{{ field_labels[f] }}</label><input type="text" name="{{ f }}" value="{{ form.get(f, '') }}"></div>{% endfor %}
+        {% if tpl.kind == 'Email' %}<p class="small muted">Email templates keep <code>{first_name}</code> so each person gets their own name. Copy it into a contact's "Send a message", or use it as a sequence step.</p>{% endif %}
+        <button class="btn">Fill in template</button>
+      </form>
+      {% if result %}
+        <div class="field" style="margin-top:12px"><label>Ready to copy{% if tpl.subject %} (subject: {{ tpl.subject }}){% endif %}</label><textarea id="out" style="min-height:200px">{{ result }}</textarea></div>
+        <div class="btn-row"><button class="btn sm" onclick="navigator.clipboard.writeText(document.getElementById('out').value);this.textContent='Copied'">Copy</button></div>
+        {% if flags %}<div class="fh"><strong>Fair housing check:</strong> {% for f in flags %}“{{ f.phrase }}”: {{ f.why }}. {{ f.tip }}. {% endfor %}</div>{% else %}<p class="small" style="color:var(--ok)">✓ No fair housing flags.</p>{% endif %}
+        <form method="post" class="btn-row" style="margin-top:10px">
+          <input type="hidden" name="action" value="calendar_add"><input type="hidden" name="title" value="{{ tpl.name }}{% if form.get('address') %}: {{ form.get('address') }}{% endif %}">
+          <textarea name="body" hidden>{{ result }}</textarea>
+          <select name="channel" style="width:auto">{% for k, v in CONTENT_CHANNELS %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+          <input type="date" name="scheduled_for" value="{{ today }}" style="width:auto"><input type="hidden" name="status" value="scheduled">
+          <button class="btn sm">Add to calendar</button>
+        </form>
+      {% endif %}
+      {% endif %}
+    </div>
+
+    <div class="card flush" id="calendar" style="margin-bottom:16px">
+      <div style="padding:14px 16px 0"><h2>Content calendar</h2></div>
+      <table>
+        <thead><tr><th>Date</th><th>Post</th><th>Channel</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for c in items %}
+          <tr>
+            <td class="small nowrap">{{ c.scheduled_for|datefmt('%a %b %-d') if c.scheduled_for else '—' }}</td>
+            <td><strong>{{ c.title }}</strong>{% if c.body %}<details class="small"><summary class="muted">text</summary><pre style="white-space:pre-wrap;font-family:inherit">{{ c.body }}</pre></details>{% endif %}</td>
+            <td class="small">{{ dict(CONTENT_CHANNELS).get(c.channel, c.channel) }}</td>
+            <td><form method="post" class="inline"><input type="hidden" name="action" value="calendar_status"><input type="hidden" name="id" value="{{ c.id }}">
+              <select name="status" onchange="this.form.submit()" style="width:auto" class="small">{% for k, v in CONTENT_STATUSES %}<option value="{{ k }}" {{ 'selected' if c.status==k }}>{{ v }}</option>{% endfor %}</select></form></td>
+            <td><form method="post" class="inline"><input type="hidden" name="action" value="calendar_delete"><input type="hidden" name="id" value="{{ c.id }}"><button class="btn sm">×</button></form></td>
+          </tr>
+        {% else %}<tr><td colspan="5" class="empty" style="padding:16px">Nothing planned yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      <form method="post" class="btn-row" style="padding:12px 16px">
+        <input type="hidden" name="action" value="calendar_add">
+        <input type="text" name="title" placeholder="Post idea" style="flex:1">
+        <select name="channel" style="width:auto">{% for k, v in CONTENT_CHANNELS %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+        <input type="date" name="scheduled_for" style="width:auto">
+        <select name="status" style="width:auto">{% for k, v in CONTENT_STATUSES %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+        <button class="btn sm">Add</button>
+      </form>
+    </div>
+
+    <div class="card" id="broadcasts">
+      <h2>Email blasts</h2>
+      {% for b in broadcasts %}
+        <div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)"><strong>{{ b.subject }}</strong> · {{ b.created_at|local('%b %-d') }} · {{ b.done }}/{{ b.total }} done{% if b.pending %} · {{ b.pending }} waiting{% endif %}</div>
+      {% else %}<div class="empty">None yet. Send a monthly market update to your sphere and past clients.</div>{% endfor %}
+    </div>
+  </div>
+  <div>
+    <form method="post" action="{{ url_for('fair_housing_check') }}" class="card">
+      <h2>Fair housing checker</h2>
+      <p class="small muted">Paste any ad, post, listing description or email.</p>
+      <div class="field"><textarea name="text" style="min-height:160px"></textarea></div>
+      <button class="btn">Check wording</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

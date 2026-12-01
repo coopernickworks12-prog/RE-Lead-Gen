@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}New deal · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><h1>New deal</h1></div>
+<form method="post" class="card" style="max-width:760px">
+  <div class="fields">
+    <div class="field"><label>Client</label><select name="lead_id"><option value="">(none)</option>
+      {% for c in contacts %}<option value="{{ c.id }}" {{ 'selected' if lead and lead.id==c.id }}>{{ (c.first_name ~ ' ' ~ c.last_name)|trim or c.email }} · {{ TYPE_LABELS.get(c.lead_type, c.lead_type) }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Side</label><select name="side">{% for k, v in SIDES %}<option value="{{ k }}" {{ 'selected' if side==k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Stage</label><select name="stage">{% for k, v in STAGES if k not in ['closed','lost'] %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="field"><label>Deal name <span class="muted">(optional)</span></label><input type="text" name="title" placeholder="e.g. Hart purchase"></div>
+  <div class="fields">
+    <div class="field" style="grid-column: span 2"><label>Property address <span class="muted">(leave blank if not chosen yet)</span></label><input type="text" name="address" value="{{ prop.address or (lead.address if lead else '') or '' }}"></div>
+    <div class="field"><label>City</label><input type="text" name="city" value="{{ prop.city or (lead.city if lead else '') or '' }}"></div>
+    <div class="field"><label>ZIP</label><input type="text" name="zip" value="{{ prop.zip or (lead.zip if lead else '') or '' }}"></div>
+  </div>
+  <div class="fields">
+    <div class="field"><label>Price (or expected)</label><input type="text" name="price" value="{{ prop.list_price or (lead.price_max if lead else '') or '' }}"></div>
+    <div class="field"><label>Commission %</label><input type="text" name="commission_pct" value="{{ s.default_commission_pct }}"></div>
+    <div class="field"><label>…or flat fee $</label><input type="text" name="commission_flat"></div>
+    <div class="field"><label>Your split %</label><input type="text" name="split_pct" value="{{ s.default_split_pct }}"><div class="help">Your share after your broker's cut.</div></div>
+    <div class="field"><label>Fees $</label><input type="text" name="fees" value="{{ s.default_fees }}"><div class="help">Transaction / E&amp;O fees per deal.</div></div>
+    <div class="field"><label>Referral fee %</label><input type="text" name="referral_pct" value="0"></div>
+  </div>
+  <button class="btn primary">Create deal</button>
+</form>
+{% endblock %}

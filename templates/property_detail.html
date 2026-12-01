@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}{{ p.address }} · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="small" href="{{ url_for('properties') }}">← All properties</a><h1>{{ p.address }}</h1>
+    <div class="muted">{{ p.city }}{% if p.zip %}, FL {{ p.zip }}{% endif %}{% if p.mls_number %} · MLS# {{ p.mls_number }}{% endif %}</div></div>
+  <div class="btn-row">
+    <a class="btn" href="{{ url_for('analyzer_new', property_id=p.id) }}">Analyze</a>
+    <a class="btn" href="{{ url_for('deal_new', property_id=p.id) }}">Start a deal</a>
+    <a class="btn" href="{{ url_for('flyer', pid=p.id) }}" target="_blank">Listing flyer</a>
+  </div>
+</div>
+<div class="grid g-side">
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <h2>Deal analyses</h2>
+      {% for a in analyses %}
+        <div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('analyzer_edit', aid=a.id) }}"><strong>{{ a.name }}</strong></a> · {{ a.updated_at|local('%b %-d') }} ·
+          rental {{ a.res.rental.cash_flow_monthly|usd }}/mo · flip {{ a.res.flip.profit|usd }} · {% if a.res.flip.passes_70 %}passes 70%{% else %}over 70%{% endif %}</div>
+      {% else %}<div class="empty">None yet.</div>{% endfor %}
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <h2>Deals</h2>
+      {% for d in deals %}
+        <div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('deal_detail', did=d.id) }}"><strong>{{ d.title or p.address }}</strong></a> · {{ d.side }} · {{ d.stage|replace('_',' ') }}{% if d.first_name %} · {{ d.first_name }} {{ d.last_name }}{% endif %}</div>
+      {% else %}<div class="empty">None yet.</div>{% endfor %}
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h2>Rental: applications &amp; leases</h2><a class="small" href="{{ url_for('rentals') }}">Rentals →</a></div>
+      {% for ap in apps %}
+        <div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)">Application: {% if ap.lead_id %}<a href="{{ url_for('lead_detail', lead_id=ap.lead_id) }}">{{ ap.first_name }} {{ ap.last_name }}</a>{% endif %} · <span class="pill">{{ ap.status }}</span> · {{ ap.submitted_at|datefmt }}</div>
+      {% endfor %}
+      {% for ls in leases %}
+        <div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)">Lease: {{ ls.t_first }} {{ ls.t_last }} · {{ ls.start_date|datefmt }} – {{ ls.end_date|datefmt }} · {{ ls.rent|usd }}/mo · <span class="pill">{{ ls.status }}</span></div>
+      {% endfor %}
+      {% if not apps and not leases %}<div class="empty">None yet.</div>{% endif %}
+    </div>
+  </div>
+  <form method="post" class="card">
+    <h2>Details</h2>
+    <div class="field"><label>Address</label><input type="text" name="address" value="{{ p.address }}"></div>
+    <div class="fields">
+      <div class="field"><label>City</label><input type="text" name="city" value="{{ p.city or '' }}"></div>
+      <div class="field"><label>ZIP</label><input type="text" name="zip" value="{{ p.zip or '' }}"></div>
+    </div>
+    <div class="fields">
+      <div class="field"><label>Type</label><input type="text" name="property_type" value="{{ p.property_type or '' }}" placeholder="Single family, condo…"></div>
+      <div class="field"><label>MLS #</label><input type="text" name="mls_number" value="{{ p.mls_number or '' }}"></div>
+      <div class="field"><label>Beds</label><input type="number" name="beds" value="{{ p.beds if p.beds is not none else '' }}"></div>
+      <div class="field"><label>Baths</label><input type="text" name="baths" value="{{ p.baths if p.baths is not none else '' }}"></div>
+      <div class="field"><label>Sq ft</label><input type="number" name="sqft" value="{{ p.sqft if p.sqft is not none else '' }}"></div>
+      <div class="field"><label>Year built</label><input type="number" name="year_built" value="{{ p.year_built if p.year_built is not none else '' }}"></div>
+      <div class="field"><label>List / sale price</label><input type="text" name="list_price" value="{{ p.list_price or '' }}"></div>
+    </div>
+    <div class="field"><label>Highlights <span class="muted">(for the flyer, one per line)</span></label><textarea name="highlights">{{ p.highlights or '' }}</textarea></div>
+    <div class="field"><label>Photo link <span class="muted">(optional, for the flyer)</span></label><input type="text" name="photo_url" value="{{ p.photo_url or '' }}" placeholder="https://…"></div>
+    <fieldset>
+      <legend>Rental</legend>
+      <label class="check field"><input type="checkbox" name="for_rent" {{ 'checked' if p.for_rent }}> Available for rent</label>
+      <div class="fields">
+        <div class="field"><label>Monthly rent</label><input type="text" name="rent" value="{{ p.rent or '' }}"></div>
+        <div class="field"><label>Available</label><input type="date" name="available_date" value="{{ p.available_date or '' }}"></div>
+        <div class="field"><label>Pets</label><input type="text" name="pets" value="{{ p.pets or '' }}" placeholder="Cats OK, dogs under 30 lb…"></div>
+      </div>
+      <div class="field"><label>Landlord</label><select name="landlord_lead_id"><option value="">(none)</option>{% for l in landlords %}<option value="{{ l.id }}" {{ 'selected' if p.landlord_lead_id==l.id }}>{{ l.first_name }} {{ l.last_name }}</option>{% endfor %}</select></div>
+      <label class="check field"><input type="checkbox" name="own_rental" {{ 'checked' if p.own_rental }}> This is my own rental property</label>
+    </fieldset>
+    <div class="field"><label>Notes</label><textarea name="notes">{{ p.notes or '' }}</textarea></div>
+    <div class="btn-row"><button class="btn primary">Save</button>
+      <button class="btn danger" name="action" value="delete" data-confirm="Delete this property? Analyses and deals stay but lose the link.">Delete</button></div>
+  </form>
+</div>
+{% endblock %}

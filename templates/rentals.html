@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Rentals · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Rentals &amp; leasing</h1><div class="muted">{{ renters }} renter contact{{ 's' if renters != 1 }} · Screen every applicant with the same written criteria, and never ask about protected classes.</div></div></div>
+<div class="grid g-side">
+  <div>
+    <div class="card flush" style="margin-bottom:16px">
+      <div style="padding:14px 16px 0"><h2>Available rentals</h2></div>
+      <table>
+        <thead><tr><th>Property</th><th>Rent</th><th>Available</th><th>Landlord</th><th>Open apps</th></tr></thead>
+        <tbody>
+        {% for p in listings %}
+          <tr><td><a href="{{ url_for('rental_detail', pid=p.id) }}"><strong>{{ p.address }}</strong></a><div class="small muted">{{ p.city }}{% if p.beds %} · {{ p.beds }} bd{% endif %}{% if p.baths %} · {{ '%g'|format(p.baths) }} ba{% endif %}</div></td>
+            <td>{{ p.rent|usd if p.rent else '—' }}</td><td class="small">{{ p.available_date|datefmt('%b %-d') if p.available_date else '—' }}</td>
+            <td class="small">{% if p.own_rental %}<span class="pill investor">mine</span>{% else %}{{ p.ll_first or '' }} {{ p.ll_last or '' }}{% endif %}</td><td>{{ p.open_apps }}</td></tr>
+        {% else %}<tr><td colspan="5" class="empty" style="padding:16px">No rentals listed. Add one on the right.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="grid g2" style="margin-bottom:16px">
+      <div class="card"><h2>Upcoming showings</h2>
+        {% for a in showings %}<div class="small" style="padding:5px 0;border-bottom:1px solid var(--line)"><strong>{{ a.starts_at|local('%a %b %-d, %-I:%M %p') }}</strong><br>{{ a.address }}{% if a.first_name %} · {{ a.first_name }} {{ a.last_name }}{% endif %}</div>
+        {% else %}<div class="empty">None scheduled.</div>{% endfor %}</div>
+      <div class="card"><h2>Applications in progress</h2>
+        {% for ap in apps %}<div class="small" style="padding:5px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('rental_detail', pid=ap.property_id) }}">{{ ap.address }}</a> · {{ ap.first_name }} {{ ap.last_name }} · <span class="pill">{{ ap.status }}</span></div>
+        {% else %}<div class="empty">None.</div>{% endfor %}</div>
+    </div>
+    <div class="card flush">
+      <div style="padding:14px 16px 0"><h2>Active leases</h2></div>
+      <table>
+        <thead><tr><th>Property</th><th>Tenant</th><th>Rent</th><th>Ends</th></tr></thead>
+        <tbody>
+        {% for ls in leases %}
+          <tr><td><a href="{{ url_for('rental_detail', pid=ls.property_id) }}">{{ ls.address }}</a>{% if ls.own_rental %} <span class="pill investor">mine</span>{% endif %}</td><td class="small">{{ ls.t_first or '' }} {{ ls.t_last or '' }}</td><td>{{ ls.rent|usd if ls.rent else '—' }}</td>
+            <td class="small {{ 'neg' if ls.end_date and ls.end_date < today }}">{{ ls.end_date|datefmt if ls.end_date else '—' }}</td></tr>
+        {% else %}<tr><td colspan="4" class="empty" style="padding:16px">No active leases.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <form method="post" class="card">
+    <h2>List a rental</h2>
+    <div class="field"><label>Address</label><input type="text" name="address" required></div>
+    <div class="fields"><div class="field"><label>City</label><input type="text" name="city"></div><div class="field"><label>ZIP</label><input type="text" name="zip"></div></div>
+    <div class="fields">
+      <div class="field"><label>Monthly rent</label><input type="text" name="rent"></div>
+      <div class="field"><label>Available</label><input type="date" name="available_date"></div>
+      <div class="field"><label>Beds</label><input type="number" name="beds"></div>
+      <div class="field"><label>Baths</label><input type="text" name="baths"></div>
+    </div>
+    <div class="field"><label>Pets</label><input type="text" name="pets"></div>
+    <label class="check field"><input type="checkbox" name="own_rental"> This is my own rental</label>
+    <button class="btn primary">List rental</button>
+  </form>
+</div>
+{% endblock %}

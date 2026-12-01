@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Import · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Import contacts</h1></div>
+<div class="grid g2">
+  <form class="card" method="post" enctype="multipart/form-data">
+    <h2>Upload a CSV file</h2>
+    <p class="muted small">Any spreadsheet saved as CSV works. You'll match the columns on the next screen, and duplicates are merged automatically.</p>
+    <div class="field"><input type="file" name="file" accept=".csv,text/csv" required></div>
+    <button class="btn primary">Upload &amp; match columns</button>
+  </form>
+  <div class="card">
+    <h2>Where to get leads</h2>
+    <p class="small"><strong>Sellers</strong></p>
+    <ul class="small" style="margin-top:0">
+      <li><strong>Expired &amp; withdrawn listings:</strong> export from your MLS.</li>
+      <li><strong>FSBO, absentee owners, high equity, long-time owners, pre-foreclosure:</strong> export a list from a data service like PropStream, BatchData, REDX, Vulcan7 or ListSource. Most include skip-traced phones and emails.</li>
+      <li><strong>Home value requests:</strong> use your seller capture form (Settings → Capture forms).</li>
+    </ul>
+    <p class="small"><strong>Buyers</strong></p>
+    <ul class="small" style="margin-top:0">
+      <li><strong>Portal leads:</strong> export from Zillow Premier Agent, Realtor.com, or Facebook Lead Ads.</li>
+      <li><strong>Open house sign-in sheets</strong> and sphere / past-client lists.</li>
+      <li><strong>Your website:</strong> use your buyer capture form.</li>
+    </ul>
+    <p class="small"><strong>Your sphere and past clients</strong></p>
+    <ul class="small" style="margin-top:0">
+      <li>Export your phone contacts or Google Contacts to CSV and import them as <em>Sphere / friend</em>. They get check-in reminders, not sales messages.</li>
+      <li>Add a "closing date" column for past clients to get home-anniversary reminders.</li>
+    </ul>
+    <p class="small muted">Tip: import cold lists and inbound leads as separate files so each gets the right lead source and the right follow-up. Only use lists you're allowed to use. Don't scrape MLS or IDX data.</p>
+  </div>
+</div>
+{% endblock %}

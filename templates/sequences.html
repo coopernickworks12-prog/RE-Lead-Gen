@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import type_pill %}
+{% block title %}Sequences · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Follow-up sequences</h1><div class="muted">Each new lead is matched to a sequence by type, source, and whether they reached out to you.</div></div>
+  <form method="post" action="{{ url_for('sequence_new') }}" class="btn-row">
+    <input type="text" name="name" placeholder="New sequence name" style="width:220px">
+    <select name="lead_type" style="width:auto">{% for k, v in TYPES %}{% if k not in ['past_client','sphere','referral_partner'] %}<option value="{{ k }}">{{ v }}</option>{% endif %}{% endfor %}</select>
+    <button class="btn primary">Create</button>
+  </form>
+</div>
+<div class="card flush">
+  <table>
+    <thead><tr><th>Sequence</th><th>For</th><th>Lead sources</th><th>Audience</th><th>Steps</th><th>Active leads</th><th></th></tr></thead>
+    <tbody>
+    {% for q in seqs %}
+      <tr>
+        <td><a href="{{ url_for('sequence_edit', seq_id=q.id) }}"><strong>{{ q.name }}</strong></a>{% if not q.active %} <span class="pill dry">off</span>{% endif %}</td>
+        <td>{{ type_pill(q.lead_type) }}</td>
+        <td class="small">{% for src in q.sources.split(',') %}{{ 'Any (fallback)' if src.strip() == '*' else SOURCE_LABELS.get(src.strip(), src) }}{{ ', ' if not loop.last }}{% endfor %}</td>
+        <td class="small">{{ {'inbound': 'Reached out to me', 'cold': 'Cold / prospecting', 'any': 'Anyone'}[q.audience] }}</td>
+        <td>{{ q.n_steps }}</td>
+        <td>{{ q.n_active }}</td>
+        <td><a class="btn sm" href="{{ url_for('sequence_edit', seq_id=q.id) }}">Edit</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card" style="margin-top:16px">
+  <h2>How sending works</h2>
+  <ul class="small" style="margin:0;padding-left:18px">
+    <li><strong>Day 0</strong> steps run as soon as a lead is added. Later days run at your send hour ({{ s.send_hour }}:00) in your time zone.</li>
+    <li><strong>Texts</strong> only go to contacts with written texting consent, only between {{ s.window_start }}:00 and {{ s.window_end }}:00 (Florida allows 8 a.m.–8 p.m.), never more than 3 calls/texts to one person in 24 hours, and never after someone replies STOP. Your brokerage name and "Reply STOP to opt out" are added automatically.</li>
+    <li><strong>Nothing goes out</strong> until your license is active (Settings → License), and contacts working with another agent never get automated sales messages.</li>
+    <li><strong>Emails</strong> include your name, brokerage, office address and an unsubscribe line. Replying "unsubscribe" stops all future emails.</li>
+    <li><strong>Call tasks</strong> appear under Calls &amp; tasks. They're skipped for cold leads on the Do Not Call list.</li>
+    <li>When a lead <strong>replies</strong> or you move them to Hot, Appointment, Client or Not interested, their automated follow-up stops so you can take over.</li>
+  </ul>
+</div>
+{% endblock %}

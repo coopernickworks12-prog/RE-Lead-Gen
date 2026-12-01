@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ p.address }} · Flyer</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    .flyer { max-width: 780px; margin: 0 auto; background: #fff; padding: 36px; }
+    .flyer .hero { width: 100%; height: 360px; object-fit: cover; border-radius: 10px; background: #eee; display:block; }
+    .flyer h1 { font-size: 34px; margin-top: 18px; }
+    .flyer .price { font-size: 28px; font-weight: 700; color: var(--brand); }
+    .flyer .facts { display: flex; gap: 22px; font-size: 18px; margin: 10px 0 18px; }
+    .flyer ul { font-size: 17px; line-height: 1.7; }
+    .flyer .foot { border-top: 2px solid var(--ink); margin-top: 28px; padding-top: 14px; display: flex; justify-content: space-between; gap: 12px; }
+  </style>
+</head>
+<body style="background:#f1efe9">
+  <div class="no-print" style="max-width:780px;margin:16px auto">
+    <button class="btn primary" onclick="window.print()">Print / save as PDF</button>
+    <a class="btn" href="{{ url_for('property_detail', pid=p.id) }}">Edit details</a>
+    {% if flags %}<div class="fh"><strong>Fair housing check:</strong> {% for f in flags %}“{{ f.phrase }}”: {{ f.why }}. {{ f.tip }}. {% endfor %}</div>{% endif %}
+    {% if not s.brokerage %}<div class="banner warn" style="margin-top:8px">Add your brokerage's licensed name in Settings. Florida requires it on all advertising.</div>{% endif %}
+    <p class="small muted">Only advertise a listing with your broker's and the seller's permission.</p>
+  </div>
+  <div class="flyer">
+    {% if p.photo_url %}<img class="hero" src="{{ p.photo_url }}" alt="">{% endif %}
+    <h1>{{ p.address }}</h1>
+    <div class="muted" style="font-size:18px">{{ p.city }}{% if p.zip %}, FL {{ p.zip }}{% endif %}</div>
+    {% if p.list_price %}<div class="price" style="margin-top:10px">{{ p.list_price|usd }}</div>{% elif p.rent %}<div class="price" style="margin-top:10px">{{ p.rent|usd }}/month</div>{% endif %}
+    <div class="facts">{% if p.beds %}<span><strong>{{ p.beds }}</strong> beds</span>{% endif %}{% if p.baths %}<span><strong>{{ '%g'|format(p.baths) }}</strong> baths</span>{% endif %}{% if p.sqft %}<span><strong>{{ '{:,}'.format(p.sqft) }}</strong> sq ft</span>{% endif %}{% if p.year_built %}<span>Built <strong>{{ p.year_built }}</strong></span>{% endif %}</div>
+    {% if highlights %}<ul>{% for h in highlights %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
+    <div class="foot">
+      <div><strong style="font-size:18px">{{ s.agent_name }}</strong><br>{{ s.agent_phone|phone }}<br>{{ s.agent_email or s.smtp_user }}</div>
+      <div style="text-align:right"><strong>{{ s.brokerage }}</strong><br>{{ s.office_address }}<br><span class="small">Equal Housing Opportunity</span></div>
+    </div>
+  </div>
+</body>
+</html>

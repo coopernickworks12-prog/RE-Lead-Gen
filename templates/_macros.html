@@ -1,0 +1,21 @@
+{% macro temp_pill(score) -%}
+  {%- set t = temp(score) -%}
+  <span class="pill {{ t }}"><span class="score">{{ score }}</span> · {{ t }}</span>
+{%- endmacro %}
+
+{% macro type_pill(t) -%}
+  <span class="pill {{ t }}">{{ TYPE_LABELS.get(t, t) }}</span>
+{%- endmacro %}
+
+{% macro role_pills(lead) -%}
+  {%- for r in roles_of(lead) if r != lead.lead_type -%}<span class="pill role">{{ TYPE_LABELS.get(r, r) }}</span> {% endfor -%}
+{%- endmacro %}
+
+{% macro lead_name(l) -%}
+  {%- set n = ((l.first_name or '') ~ ' ' ~ (l.last_name or ''))|trim -%}
+  {{ n if n else (l.email or (l.phone|phone) or l.address or 'Unnamed lead') }}
+{%- endmacro %}
+
+{% macro channel_label(c) -%}
+  {{ {'email': 'Email', 'sms': 'Text', 'call': 'Call task'}.get(c, c) }}
+{%- endmacro %}

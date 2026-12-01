@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import type_pill, lead_name %}
+{% block title %}{{ oh.address }} · Open house{% endblock %}
+{% block content %}
+{% if print_mode %}
+<div style="max-width:620px;margin:0 auto;text-align:center;padding:20px 0">
+  <h1 style="font-size:34px">Welcome! Please sign in</h1>
+  <p style="font-size:20px;margin:6px 0 22px">{{ oh.address }}</p>
+  <div class="qr" style="width:380px;max-width:90%;margin:0 auto">{{ qr|safe }}</div>
+  <p style="font-size:18px;margin-top:18px">Point your phone's camera at the code</p>
+  <p class="small muted" style="word-break:break-all">{{ url }}</p>
+  <p style="margin-top:30px">{{ s.agent_name }}{% if s.brokerage %} · {{ s.brokerage }}{% endif %}<br><span class="small">Equal Housing Opportunity</span></p>
+  <p class="no-print" style="margin-top:24px"><button class="btn primary" onclick="window.print()">Print</button> <a class="btn" href="{{ url_for('open_house_detail', oh_id=oh.id) }}">Back</a></p>
+</div>
+{% else %}
+<div class="page-head">
+  <div><a class="small" href="{{ url_for('open_houses') }}">← All open houses</a><h1>{{ oh.address }}</h1>
+    <div class="muted">{{ oh.date|datefmt('%A, %B %-d, %Y') }}{% if oh.start_time %} · {{ oh.start_time }}{% if oh.end_time %}–{{ oh.end_time }}{% endif %}{% endif %}</div></div>
+  <div class="btn-row">
+    <a class="btn primary" href="{{ url_for('open_house_detail', oh_id=oh.id, print=1) }}">Print sign-in sheet</a>
+    <a class="btn" href="{{ url }}" target="_blank">Open sign-in page</a>
+    <form class="inline" method="post"><input type="hidden" name="action" value="delete"><button class="btn danger" data-confirm="Delete this open house? Visitors stay in your contacts.">Delete</button></form>
+  </div>
+</div>
+<div class="grid g-side">
+  <div class="card flush">
+    <div style="padding:14px 16px 0"><h2>Visitors ({{ visitors|length }})</h2></div>
+    <table>
+      <thead><tr><th>Name</th><th>Looking to</th><th>Contact</th><th>Agent?</th><th>Follow-up</th></tr></thead>
+      <tbody>
+      {% for l in visitors %}
+        <tr>
+          <td><a href="{{ url_for('lead_detail', lead_id=l.id) }}">{{ lead_name(l) }}</a></td>
+          <td>{{ type_pill(l.lead_type) }}</td>
+          <td class="small">{{ l.email }}{% if l.phone %}<br>{{ l.phone|phone }}{% endif %}</td>
+          <td class="small">{{ 'Yes' if l.has_agent else 'No' }}</td>
+          <td class="small">{% if l.has_agent %}<span class="muted">none (has an agent)</span>{% elif l.next_action_at %}automatic{% else %}<span class="muted">done / paused</span>{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="empty" style="padding:20px">No sign-ins yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card" style="text-align:center">
+    <h2>Sign-in QR code</h2>
+    <div class="qr" style="width:240px;margin:0 auto">{{ qr|safe }}</div>
+    <div class="copybox" style="margin-top:10px"><input type="text" readonly value="{{ url }}" onclick="this.select()"></div>
+    <p class="help">Print it, or open the sign-in page on a tablet at the door. Visitors who say they have an agent are saved but don't get sales follow-ups.</p>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

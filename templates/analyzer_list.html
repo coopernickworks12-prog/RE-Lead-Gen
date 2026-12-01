@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Deal analyzer · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Deal analyzer</h1><div class="muted">Run the numbers on rentals, flips and BRRRR deals. Each analysis is saved to the property and the client.</div></div>
+  <a class="btn primary" href="{{ url_for('analyzer_new') }}">+ New analysis</a>
+</div>
+<div class="card flush">
+  <table>
+    <thead><tr><th>Deal</th><th>Client</th><th>Price</th><th>Rental cash flow</th><th>Cash-on-cash</th><th>Cap rate</th><th>70% rule</th><th>Flip profit</th><th>BRRRR</th></tr></thead>
+    <tbody>
+    {% for a in items %}{% set r = a.res %}
+      <tr>
+        <td><a href="{{ url_for('analyzer_edit', aid=a.id) }}"><strong>{{ a.name }}</strong></a><div class="small muted">{{ a.address or '' }}{% if a.city %}, {{ a.city }}{% endif %} · {{ a.updated_at|local('%b %-d') }}</div></td>
+        <td class="small">{% if a.lead_id %}<a href="{{ url_for('lead_detail', lead_id=a.lead_id) }}">{{ a.first_name }} {{ a.last_name }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{{ r.inputs.purchase_price|usd }}</td>
+        <td class="{{ 'pos' if r.rental.cash_flow_monthly >= 0 else 'neg' }}">{{ r.rental.cash_flow_monthly|usd }}/mo</td>
+        <td>{{ r.rental.cash_on_cash_pct|pct }}</td>
+        <td>{{ r.rental.cap_rate_pct|pct }}</td>
+        <td>{% if r.flip.passes_70 %}<span class="pill ok">passes</span>{% else %}<span class="pill bad">over by {{ r.flip.over_by|usd }}</span>{% endif %}</td>
+        <td class="{{ 'pos' if r.flip.profit >= 0 else 'neg' }}">{{ r.flip.profit|usd }}</td>
+        <td>{% if r.brrrr.passes %}<span class="pill ok">works</span>{% else %}<span class="pill dry">{{ r.brrrr.cash_left_in_deal|usd }} left in</span>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="9" class="empty" style="padding:20px">No analyses yet. <a href="{{ url_for('analyzer_new') }}">Run your first one</a>.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

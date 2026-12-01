@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import type_pill, lead_name, channel_label %}
+{% block title %}Inbox · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Inbox</h1><div class="muted">Replies to your outreach. A reply pauses that lead's automated follow-up so you can take over.</div></div>
+  <form method="post" action="{{ url_for('check_replies_now') }}"><button class="btn primary">Check for replies</button></form>
+</div>
+<div class="grid g2">
+  <div class="card">
+    <h2>Replies</h2>
+    <ul class="list">
+    {% for m in replies %}
+      <li>
+        <div><a href="{{ url_for('lead_detail', lead_id=m.lead_id) }}"><strong>{{ lead_name(m) }}</strong></a> {{ type_pill(m.lead_type) }}
+          <span class="small muted">· {{ channel_label(m.channel) }} · {{ m.created_at|local }}</span></div>
+        {% if m.subject %}<div class="small"><strong>{{ m.subject }}</strong></div>{% endif %}
+        <div class="small" style="white-space:pre-wrap;margin-top:4px">{{ m.body }}</div>
+      </li>
+    {% else %}<li class="empty">No replies yet.</li>{% endfor %}
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Recently sent</h2>
+    <ul class="list">
+    {% for m in sent %}
+      <li>
+        <div><a href="{{ url_for('lead_detail', lead_id=m.lead_id) }}"><strong>{{ lead_name(m) }}</strong></a>
+          <span class="small muted">· {{ channel_label(m.channel) }} · {{ m.created_at|local }}</span>
+          {% if m.status == 'dry_run' %}<span class="pill dry">preview</span>{% elif m.status == 'failed' %}<span class="pill bad">failed</span>{% endif %}</div>
+        <div class="small muted">{{ m.subject or (m.body or '')[:120] }}</div>
+      </li>
+    {% else %}<li class="empty">Nothing sent yet.</li>{% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

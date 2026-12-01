@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Settings · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Settings</h1></div>
+<div class="grid g-side">
+<div>
+<form method="post" class="card">
+  <input type="hidden" name="action" value="save">
+  <input type="hidden" name="full_form" value="1">
+
+  <fieldset id="license">
+    <legend>License (Florida)</legend>
+    <p class="small muted" style="margin-top:0">Florida doesn't allow advertising or soliciting until your license is active under a broker. Until you tick the box below, nothing is sent and your public forms show "coming soon".</p>
+    <div class="fields">
+      <div class="field"><label>Your name (as licensed)</label><input type="text" name="agent_name" value="{{ s.agent_name }}"></div>
+      <div class="field"><label>License number</label><input type="text" name="license_number" value="{{ s.license_number }}" placeholder="SL1234567"></div>
+      <div class="field" style="grid-column: span 2"><label>Brokerage's licensed name</label><input type="text" name="brokerage" value="{{ s.brokerage }}" placeholder="Exactly as registered with the state">
+        <div class="help">Added to every email, text, form and sign-in page, as Florida requires.</div></div>
+    </div>
+    <label class="check field"><input type="checkbox" name="license_active" {{ 'checked' if s.license_active == '1' }}>
+      <span><strong>My license is active and I'm working under this broker.</strong> {% if license_problems %}<span class="muted">(Still needed: {{ license_problems|join(', ') }})</span>{% endif %}</span></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Sending mode</legend>
+    <label class="check field"><input type="checkbox" name="dry_run" {{ 'checked' if s.dry_run == '1' }}>
+      <span><strong>Preview mode</strong>: save every message as a preview instead of sending it. Leave this on until you've reviewed your sequences.</span></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>You</legend>
+    <div class="fields">
+      <div class="field"><label>Your mobile phone</label><input type="tel" name="agent_phone" value="{{ s.agent_phone }}"></div>
+      <div class="field"><label>Your email (replies go here)</label><input type="email" name="agent_email" value="{{ s.agent_email }}"></div>
+    </div>
+    <div class="field"><label>Brokerage office address</label><input type="text" name="office_address" value="{{ s.office_address }}" placeholder="123 Main St, Suite 4, Sarasota, FL 34236">
+      <div class="help">Required by CAN-SPAM (a real mailing address). Added to the bottom of every email.</div></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Schedule &amp; limits</legend>
+    <div class="fields">
+      <div class="field"><label>Time zone</label>
+        <select name="timezone">{% for z in ['America/New_York','America/Chicago','America/Denver','America/Phoenix','America/Los_Angeles','America/Anchorage','Pacific/Honolulu'] %}<option {{ 'selected' if s.timezone==z }}>{{ z }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Send hour for follow-ups</label><input type="number" min="6" max="20" name="send_hour" value="{{ s.send_hour }}"><div class="help">24-hour clock. 10 = 10 AM.</div></div>
+      <div class="field"><label>Calls &amp; texts allowed from</label><input type="number" min="8" max="19" name="window_start" value="{{ s.window_start }}"></div>
+      <div class="field"><label>…until</label><input type="number" min="9" max="20" name="window_end" value="{{ s.window_end }}">
+        <div class="help">Florida allows sales calls and texts only 8 a.m.–8 p.m. (20:00), and the app won't go outside that.</div></div>
+      <div class="field"><label>Max emails / day</label><input type="number" min="0" name="max_emails_per_day" value="{{ s.max_emails_per_day }}"><div class="help">Keep under ~100 on a regular Gmail account.</div></div>
+      <div class="field"><label>Max texts / day</label><input type="number" min="0" name="max_sms_per_day" value="{{ s.max_sms_per_day }}"></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Email account</legend>
+    <p class="small muted">Works with Gmail, Google Workspace, Outlook / Microsoft 365, or any provider with SMTP. <strong>Gmail:</strong> turn on 2-step verification, then create an <em>App password</em> (Google Account → Security → App passwords) and paste it below.</p>
+    <div class="fields">
+      <div class="field"><label>SMTP server</label><input type="text" name="smtp_host" value="{{ s.smtp_host }}"><div class="help">Gmail: smtp.gmail.com · Outlook: smtp.office365.com</div></div>
+      <div class="field"><label>Port</label><input type="number" name="smtp_port" value="{{ s.smtp_port }}"></div>
+      <div class="field"><label>Email address / username</label><input type="text" name="smtp_user" value="{{ s.smtp_user }}"></div>
+      <div class="field"><label>Password / app password</label><input type="password" name="smtp_pass" placeholder="{{ '•••••••• saved' if s.smtp_pass else '' }}" autocomplete="new-password">
+        {% if s.smtp_pass %}<label class="check small"><input type="checkbox" name="clear_smtp_pass"> clear</label>{% endif %}</div>
+      <div class="field"><label>From name</label><input type="text" name="from_name" value="{{ s.from_name }}" placeholder="{{ s.agent_name or 'Your name' }}"></div>
+    </div>
+    <details class="small"><summary class="muted">Reply checking (IMAP): defaults to the same account</summary>
+      <div class="fields" style="margin-top:8px">
+        <div class="field"><label>IMAP server</label><input type="text" name="imap_host" value="{{ s.imap_host }}"><div class="help">Gmail: imap.gmail.com · Outlook: outlook.office365.com</div></div>
+        <div class="field"><label>Port</label><input type="number" name="imap_port" value="{{ s.imap_port }}"></div>
+        <div class="field"><label>Username (if different)</label><input type="text" name="imap_user" value="{{ s.imap_user }}"></div>
+        <div class="field"><label>Password (if different)</label><input type="password" name="imap_pass" placeholder="{{ '•••••••• saved' if s.imap_pass else '' }}" autocomplete="new-password"></div>
+      </div>
+    </details>
+  </fieldset>
+
+  <fieldset>
+    <legend>Texting (Twilio)</legend>
+    <p class="small muted">Optional. Create a Twilio account, buy a local number, and complete <strong>A2P 10DLC registration</strong> (required by US carriers for business texting, usually a few days). Twilio's Console shows your Account SID and Auth Token.</p>
+    <div class="fields">
+      <div class="field"><label>Account SID</label><input type="text" name="twilio_sid" value="{{ s.twilio_sid }}"></div>
+      <div class="field"><label>Auth token</label><input type="password" name="twilio_token" placeholder="{{ '•••••••• saved' if s.twilio_token else '' }}" autocomplete="new-password">
+        {% if s.twilio_token %}<label class="check small"><input type="checkbox" name="clear_twilio_token"> clear</label>{% endif %}</div>
+      <div class="field"><label>Twilio phone number</label><input type="tel" name="twilio_from" value="{{ s.twilio_from }}"></div>
+    </div>
+  </fieldset>
+
+  <fieldset id="nurture">
+    <legend>Relationship check-ins</legend>
+    <div class="fields">
+      <div class="field"><label>Remind me to check in with my sphere, past clients and referral partners every</label>
+        <div class="btn-row"><input type="number" min="14" max="365" name="checkin_days" value="{{ s.checkin_days }}" style="width:90px"> <span class="small">days without contact</span></div></div>
+    </div>
+    <label class="check field"><input type="checkbox" name="anniversary_email" {{ 'checked' if s.anniversary_email == '1' }}> Also send an automatic "happy home anniversary" email (you always get a reminder task too)</label>
+    <div class="field"><label>Anniversary email subject</label><input type="text" name="anniversary_subject" value="{{ s.anniversary_subject }}"></div>
+    <div class="field"><label>Anniversary email</label><textarea name="anniversary_body">{{ s.anniversary_body }}</textarea></div>
+  </fieldset>
+
+  <fieldset id="goals">
+    <legend>Weekly activity goals</legend>
+    <div class="fields">
+      <div class="field"><label>Calls</label><input type="number" min="0" name="goal_calls" value="{{ s.goal_calls }}"></div>
+      <div class="field"><label>Conversations</label><input type="number" min="0" name="goal_conversations" value="{{ s.goal_conversations }}"></div>
+      <div class="field"><label>Appointments set</label><input type="number" min="0" name="goal_appointments" value="{{ s.goal_appointments }}"></div>
+      <div class="field"><label>Open houses</label><input type="number" min="0" name="goal_open_houses" value="{{ s.goal_open_houses }}"></div>
+      <div class="field"><label>New contacts</label><input type="number" min="0" name="goal_new_contacts" value="{{ s.goal_new_contacts }}"></div>
+      <div class="field"><label>Deal analyses</label><input type="number" min="0" name="goal_analyses" value="{{ s.goal_analyses }}"></div>
+    </div>
+  </fieldset>
+
+  <fieldset id="money">
+    <legend>Money</legend>
+    <div class="fields">
+      <div class="field"><label>Tax set-aside per check (%)</label><input type="text" name="tax_set_aside_pct" value="{{ s.tax_set_aside_pct }}"><div class="help">25–30% is a common rule of thumb. Ask your tax pro.</div></div>
+      <div class="field"><label>Yearly income goal ($)</label><input type="text" name="income_goal" value="{{ s.income_goal }}"></div>
+      <div class="field"><label>Default commission (%)</label><input type="text" name="default_commission_pct" value="{{ s.default_commission_pct }}"></div>
+      <div class="field"><label>Your split with your broker (%)</label><input type="text" name="default_split_pct" value="{{ s.default_split_pct }}"></div>
+      <div class="field"><label>Fees per deal ($)</label><input type="text" name="default_fees" value="{{ s.default_fees }}"></div>
+      <div class="field"><label>Mileage rate override ($/mile)</label><input type="text" name="mileage_rate" value="{{ s.mileage_rate }}" placeholder="blank = IRS rate"></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>{{ 'Login password' if HOSTED else 'App password (optional)' }}</legend>
+    <div class="field"><input type="password" name="app_password" minlength="10" placeholder="{{ '•••••••• set' if s.app_password else ('New password (10+ characters)' if HOSTED else 'Leave blank for no login') }}" autocomplete="new-password">
+      <div class="help">{% if HOSTED %}Change your login password here. Leave blank to keep the current one.{% else %}Turn this on if you ever run the app on a server.{% endif %} The capture forms stay public.</div>
+      {% if s.app_password and not HOSTED %}<label class="check small"><input type="checkbox" name="clear_app_password"> remove password</label>{% endif %}</div>
+    <label class="check"><input type="checkbox" name="require_login" {{ 'checked' if s.login_off != '1' }}> Require login</label>
+    {% if s.login_off == '1' %}<div class="help" style="color:#b42318">Login is off: anyone with this page's link can see and change everything here.</div>{% endif %}
+  </fieldset>
+
+  <button class="btn primary">Save settings</button>
+</form>
+</div>
+
+<div>
+  <div class="card" style="margin-bottom:16px">
+    <h2>Test your connections</h2>
+    <p class="small muted">Sends to your own email / phone. Save settings first.</p>
+    <div class="btn-row">
+      <form method="post"><input type="hidden" name="action" value="test_email"><button class="btn sm">Send test email</button></form>
+      <form method="post"><input type="hidden" name="action" value="test_sms"><button class="btn sm">Send test text</button></form>
+    </div>
+  </div>
+
+  <div class="card" id="capture" style="margin-bottom:16px">
+    <h2>Lead capture forms</h2>
+    <p class="small muted">Each form records texting consent properly, asks whether they already have an agent, starts the right follow-up instantly, and creates a task for you.{% if not outreach_allowed %} <strong>Until your license is active, visitors see "coming soon"</strong>; you can still preview them while logged in.{% endif %}</p>
+    {% for k, label, link in capture_links %}
+    <label>{{ label }}</label>
+    <div class="copybox field"><input type="text" readonly value="{{ link }}" onclick="this.select()"><a class="btn sm" href="{{ link }}" target="_blank">Open</a></div>
+    {% endfor %}
+    <p class="help">For open houses, use <a href="{{ url_for('open_houses') }}">Open houses</a>: each one gets its own QR sign-in sheet.</p>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h2>Do Not Call list</h2>
+    <p class="small"><strong>{{ dnc_count }}</strong> numbers loaded. Cold leads on this list get no call tasks.</p>
+    <p class="small muted">Download area code 941 (and any others you call) from the National DNC Registry at telemarketing.donotcall.gov. The first five area codes are free. Your brokerage may already have an account. Re-download every 31 days. Florida also keeps its own Do Not Call list; ask your broker whether the brokerage subscribes, and upload it here too.</p>
+    <form method="post" enctype="multipart/form-data">
+      <input type="hidden" name="action" value="dnc">
+      <div class="field"><input type="file" name="dnc_file" accept=".txt,.csv"></div>
+      <div class="field"><textarea name="dnc_text" style="min-height:60px" placeholder="Or paste numbers, one per line"></textarea></div>
+      <button class="btn sm">Add to Do Not Call list</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Maintenance</h2>
+    <div class="btn-row">
+      <a class="btn sm" href="{{ url_for('backup_zip') }}">Download full backup</a>
+      <a class="btn sm" href="{{ url_for('export_csv') }}">Export contacts (CSV)</a>
+      <form method="post"><input type="hidden" name="action" value="rescore"><button class="btn sm">Rescore all contacts</button></form>
+    </div>
+    {% if s.last_backup_at %}<p class="help">Last backup: {{ s.last_backup_at|local }}</p>{% endif %}
+    <p class="help" style="margin-top:8px">{% if IS_POSTGRES %}Your data is stored in your private cloud database. Use <a href="{{ url_for('export_csv') }}">Export CSV</a> anytime for a spreadsheet copy.{% else %}Your data is stored in <code>data/outreach.db</code>. Back it up by copying that file.{% endif %}</p>
+  </div>
+</div>
+</div>
+{% endblock %}

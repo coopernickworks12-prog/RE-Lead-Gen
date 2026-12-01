@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Fair housing check · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><a class="small" href="{{ url_for('marketing') }}">← Marketing</a><h1>Fair housing check</h1></div></div>
+<div class="grid g2">
+  <div class="card"><h2>Your text</h2><pre style="white-space:pre-wrap;font-family:inherit">{{ text }}</pre></div>
+  <div class="card">
+    <h2>{{ flags|length }} thing{{ 's' if flags|length != 1 }} to look at</h2>
+    {% for f in flags %}
+      <div style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="pill {{ 'bad' if f.level=='high' else 'warm' }}">{{ 'likely problem' if f.level=='high' else 'check context' }}</span> <strong>“{{ f.phrase }}”</strong>
+        <div class="small">{{ f.why }}. <span class="muted">{{ f.tip }}.</span></div></div>
+    {% else %}<p style="color:var(--ok)">✓ No common red flags found.</p>{% endfor %}
+    <p class="help" style="margin-top:12px">Rule of thumb: describe the property, not the people you think should live there. This checker catches common phrases only. When in doubt, ask your broker.</p>
+  </div>
+</div>
+{% endblock %}

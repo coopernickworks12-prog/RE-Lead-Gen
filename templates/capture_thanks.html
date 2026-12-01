@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thank you</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="capture-body">
+  <div class="capture">
+    <div class="card" style="text-align:center">
+      <h1>Thank you!</h1>
+      <p class="agent">{% if kind == 'seller' %}I'm putting together your home value now and will be in touch shortly.{% else %}I'll start pulling homes that match what you're looking for and be in touch shortly.{% endif %}</p>
+      {% if s.agent_name %}<p><strong>{{ s.agent_name }}</strong>{% if s.brokerage %}<br><span class="muted">{{ s.brokerage }}</span>{% endif %}{% if s.agent_phone %}<br><a href="tel:{{ s.agent_phone }}">{{ s.agent_phone|phone }}</a>{% endif %}</p>{% endif %}
+    </div>
+  </div>
+</body>
+</html>

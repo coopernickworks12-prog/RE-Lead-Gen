@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · Hub</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="capture-body">
+  <div class="capture" style="max-width:380px">
+    <form method="post" class="card">
+      <h1>Log in</h1>
+      {% with msgs = get_flashed_messages(with_categories=true) %}
+        {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+      {% endwith %}
+      <div class="field"><label>Email <span class="muted">(team members; owner can leave blank)</span></label><input type="email" name="email" autocomplete="username"></div>
+      <div class="field"><label>Password</label><input type="password" name="password" autocomplete="current-password" autofocus></div>
+      <button class="btn primary">Log in</button>
+    </form>
+  </div>
+</body>
+</html>

@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{{ a.name or 'New analysis' }} · Deal analyzer{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="small" href="{{ url_for('analyzer_list') }}">← All analyses</a><h1>{{ a.name or 'New deal analysis' }}</h1>
+    <div class="muted">Estimates for comparing deals, not a promise of returns. Verify taxes, insurance (including flood) and rents before you rely on them.</div></div>
+  {% if saved %}
+  <div class="btn-row">
+    <a class="btn" href="{{ url_for('analyzer_summary', aid=a.id) }}" target="_blank">Client summary</a>
+    {% if a.property_id %}<a class="btn" href="{{ url_for('property_detail', pid=a.property_id) }}">Property</a>{% endif %}
+    <form class="inline" method="post"><input type="hidden" name="action" value="delete"><button class="btn danger" data-confirm="Delete this analysis?">Delete</button></form>
+  </div>
+  {% endif %}
+</div>
+<form method="post" class="grid g-side">
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <h2>Deal</h2>
+      <div class="fields">
+        <div class="field"><label>Name</label><input type="text" name="name" value="{{ a.name }}" placeholder="e.g. 412 Oak Ridge flip"></div>
+        <div class="field"><label>Main strategy</label><select name="strategy">
+          {% for k, v in [('rental','Long-term rental'),('flip','Fix and flip'),('brrrr','BRRRR')] %}<option value="{{ k }}" {{ 'selected' if a.strategy==k }}>{{ v }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Client</label><select name="lead_id"><option value="">(none)</option>
+          {% for c in contacts %}<option value="{{ c.id }}" {{ 'selected' if a.lead_id==c.id }}>{{ (c.first_name ~ ' ' ~ c.last_name)|trim or c.email }}{{ ' · investor' if c.lead_type=='investor' }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="fields">
+        <div class="field" style="grid-column: span 2"><label>Property address</label><input type="text" name="address" value="{{ prop.address or '' }}"></div>
+        <div class="field"><label>City</label><input type="text" name="city" value="{{ prop.city or '' }}"></div>
+        <div class="field"><label>ZIP</label><input type="text" name="zip" value="{{ prop.zip or '' }}"></div>
+      </div>
+      <div class="fields">
+        <div class="field"><label>Beds</label><input type="number" name="beds" value="{{ prop.beds if prop.beds is not none else '' }}"></div>
+        <div class="field"><label>Baths</label><input type="text" name="baths" value="{{ prop.baths if prop.baths is not none else '' }}"></div>
+        <div class="field"><label>Sq ft</label><input type="number" name="sqft" value="{{ prop.sqft if prop.sqft is not none else '' }}"></div>
+        <div class="field"><label>Year built</label><input type="number" name="year_built" value="{{ prop.year_built if prop.year_built is not none else '' }}"></div>
+      </div>
+    </div>
+    {% for grp in groups %}
+    <div class="card" style="margin-bottom:16px">
+      <h2>{{ grp }}</h2>
+      <div class="fields">
+        {% for k, label, d, unit, gname, hlp in fields if gname == grp %}
+        <div class="field"><label>{{ label }} <span class="muted">({{ unit }})</span></label>
+          <input type="text" inputmode="decimal" name="{{ k }}" value="{{ '%g'|format(inputs[k]) }}">
+          {% if hlp %}<div class="help">{{ hlp }}</div>{% endif %}</div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    <button class="btn primary">{{ 'Save & recalculate' if saved else 'Save analysis' }}</button>
+  </div>
+
+  <div>
+    {% set r = res.rental %}{% set f = res.flip %}{% set b = res.brrrr %}
+    <div class="card" style="margin-bottom:16px;position:sticky;top:12px">
+      <h2>Long-term rental</h2>
+      <div class="bignum {{ 'pos' if r.cash_flow_monthly >= 0 else 'neg' }}">{{ r.cash_flow_monthly|usd }}<span>/month cash flow</span></div>
+      <dl class="kv">
+        <dt>Cash-on-cash</dt><dd>{{ r.cash_on_cash_pct|pct }}</dd>
+        <dt>Cap rate</dt><dd>{{ r.cap_rate_pct|pct }} <span class="muted small">({{ r.cap_rate_all_in_pct|pct }} incl. repairs)</span></dd>
+        <dt>NOI</dt><dd>{{ r.noi_annual|usd }}/yr</dd>
+        <dt>Loan payment</dt><dd>{{ r.monthly_pi|usd }}/mo on {{ r.loan_amount|usd }}</dd>
+        <dt>Expenses</dt><dd>{{ r.operating_expenses|usd }}/mo</dd>
+        <dt>Cash invested</dt><dd>{{ r.total_cash_invested|usd }}</dd>
+        <dt>DSCR</dt><dd>{{ '%.2f'|format(r.dscr) if r.dscr is not none else '—' }} <span class="muted small">(lenders like 1.2+)</span></dd>
+        <dt>1% rule</dt><dd>{% if r.one_percent_rule %}<span class="pill ok">meets</span>{% else %}<span class="pill dry">doesn't meet</span>{% endif %}</dd>
+      </dl>
+      <hr>
+      <h2>Fix and flip</h2>
+      <div class="bignum {{ 'pos' if f.profit >= 0 else 'neg' }}">{{ f.profit|usd }}<span> estimated profit</span></div>
+      <dl class="kv">
+        <dt>70% rule</dt><dd>{% if f.passes_70 %}<span class="pill ok">passes</span>{% else %}<span class="pill bad">over by {{ f.over_by|usd }}</span>{% endif %}</dd>
+        <dt>Max offer (70%)</dt><dd>{{ f.max_offer_70|usd }}</dd>
+        <dt>ROI</dt><dd>{{ f.roi_pct|pct }} <span class="muted small">({{ f.annualized_roi_pct|pct }} annualized)</span></dd>
+        <dt>Cash needed</dt><dd>{{ f.cash_needed|usd }}</dd>
+        <dt>Holding costs</dt><dd>{{ f.holding_costs|usd }}</dd>
+        <dt>Selling costs</dt><dd>{{ f.selling_costs|usd }}</dd>
+      </dl>
+      <hr>
+      <h2>BRRRR refinance</h2>
+      <div class="bignum {{ 'pos' if b.passes else 'neg' }}">{{ b.cash_left_in_deal|usd }}<span> left in the deal</span></div>
+      <dl class="kv">
+        <dt>Check</dt><dd>{% if b.passes %}<span class="pill ok">works</span>{% else %}<span class="pill bad">doesn't work yet</span>{% endif %}</dd>
+        <dt>New loan</dt><dd>{{ b.refi_loan|usd }}</dd>
+        <dt>Cash back out</dt><dd>{{ b.cash_out|usd }}</dd>
+        <dt>Cash flow after</dt><dd>{{ b.cash_flow_monthly|usd }}/mo</dd>
+        <dt>Cash-on-cash</dt><dd>{% if b.all_cash_back %}all cash back{% else %}{{ b.cash_on_cash_pct|pct }}{% endif %}</dd>
+      </dl>
+      <p class="help">BRRRR "works" here when it still cash-flows after the refinance and no more than 25% of your cash stays in the deal.</p>
+    </div>
+  </div>
+</form>
+{% endblock %}

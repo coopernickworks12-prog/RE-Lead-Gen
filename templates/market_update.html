@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Market update · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><a class="small" href="{{ url_for('marketing') }}">← Marketing</a><h1>Monthly market update</h1>
+  <div class="muted">Enter this month's numbers from your MLS or brokerage market report (as your MLS rules allow), and get an email for your database plus a social post.</div></div></div>
+<div class="grid g-side">
+  <form method="post" class="card">
+    <div class="fields">
+      <div class="field"><label>Month</label><input type="text" name="month" value="{{ form.get('month', month) }}"></div>
+      <div class="field"><label>Area</label><input type="text" name="area" value="{{ form.get('area', 'Sarasota County') }}"></div>
+    </div>
+    <div class="fields">
+      <div class="field"><label>Median sale price</label><input type="text" name="median_price" value="{{ form.get('median_price','') }}"></div>
+      <div class="field"><label>Change vs last year (%)</label><input type="text" name="price_change" value="{{ form.get('price_change','') }}" placeholder="-2.5"></div>
+      <div class="field"><label>Homes sold</label><input type="text" name="sold" value="{{ form.get('sold','') }}"></div>
+      <div class="field"><label>Median days on market</label><input type="text" name="dom" value="{{ form.get('dom','') }}"></div>
+      <div class="field"><label>Homes for sale</label><input type="text" name="inventory" value="{{ form.get('inventory','') }}"></div>
+      <div class="field"><label>Months of supply</label><input type="text" name="months_supply" value="{{ form.get('months_supply','') }}"></div>
+      <div class="field"><label>30-yr mortgage rate (%)</label><input type="text" name="rate" value="{{ form.get('rate','') }}"></div>
+    </div>
+    <div class="field"><label>Your take (1–2 sentences)</label><textarea name="take" style="min-height:70px">{{ form.get('take','') }}</textarea></div>
+    <div class="field"><label>Source line</label><input type="text" name="source" value="{{ form.get('source','') }}" placeholder="e.g. Stellar MLS data via [your brokerage], Nov 2026"></div>
+    <div class="field"><label>Email subject</label><input type="text" name="subject" value="{{ form.get('subject','') }}" placeholder="Sarasota County market update: {{ month }}"></div>
+    <button class="btn" name="action" value="preview">Preview</button>
+    {% if email %}
+    <fieldset style="margin-top:16px">
+      <legend>Send the email to</legend>
+      {% for k, v in audiences %}<label class="check"><input type="checkbox" name="aud_{{ k }}" {{ 'checked' if form.get('aud_' ~ k) or (k in ['sphere','past_client'] and not form.get('action') == 'send') }}> {{ v }} <span class="muted">({{ counts[k] }})</span></label>{% endfor %}
+      <p class="help">Skips anyone who unsubscribed, is marked do-not-contact, or is working with another agent. Goes out within your daily email limit; the rest follows automatically.</p>
+      {% if flags %}<label class="check"><input type="checkbox" name="fh_reviewed"> I've reviewed the fair housing warnings</label>{% endif %}
+      <button class="btn primary" name="action" value="send" data-confirm="Send this market update by email to the selected groups?">Send email</button>
+    </fieldset>
+    {% endif %}
+  </form>
+  <div>
+    {% if email %}
+      <div class="card" style="margin-bottom:16px"><h2>Email preview</h2><pre style="white-space:pre-wrap;font-family:inherit;font-size:14px">{{ email }}</pre>
+        <p class="small muted">Each person sees their own name. Your footer (brokerage, address, unsubscribe line) is added automatically.</p>
+        {% if flags %}<div class="fh"><strong>Fair housing check:</strong> {% for f in flags %}“{{ f.phrase }}”: {{ f.why }}. {% endfor %}</div>{% endif %}</div>
+      <div class="card"><h2>Social post</h2><textarea id="post" style="min-height:180px">{{ post }}</textarea>
+        <button class="btn sm" onclick="navigator.clipboard.writeText(document.getElementById('post').value);this.textContent='Copied'">Copy</button></div>
+    {% else %}
+      <div class="card"><p class="muted">Fill in the numbers and click Preview.</p></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

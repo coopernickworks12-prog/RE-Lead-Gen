@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "_macros.html" import temp_pill, type_pill, role_pills, lead_name %}
+{% block title %}Contacts · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Contacts</h1><div class="muted">{{ leads|length }} shown</div></div>
+  <div class="btn-row">
+    <a class="btn" href="{{ url_for('export_csv') }}">Export CSV</a>
+    <a class="btn" href="{{ url_for('import_leads') }}">Import CSV</a>
+    <a class="btn" href="{{ url_for('backup_zip') }}">Full backup</a>
+    <a class="btn primary" href="{{ url_for('lead_new') }}">+ Add contact</a>
+  </div>
+</div>
+
+<form class="filters" method="get">
+  <input type="search" name="q" placeholder="Search name, email, phone, address…" value="{{ args.get('q','') }}">
+  <select name="type">
+    <option value="">All types</option>
+    {% for k, v in TYPES %}<option value="{{ k }}" {{ 'selected' if args.get('type')==k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <select name="temp">
+    <option value="">Any temperature</option>
+    {% for t in ['hot','warm','cold'] %}<option value="{{ t }}" {{ 'selected' if args.get('temp')==t }}>{{ t|capitalize }}</option>{% endfor %}
+    <option value="followup" {{ 'selected' if args.get('temp')=='followup' }}>Follow-up due</option>
+  </select>
+  <select name="status">
+    <option value="">Any status</option>
+    {% for k, v in STATUSES %}<option value="{{ k }}" {{ 'selected' if args.get('status')==k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <select name="source">
+    <option value="">Any source</option>
+    {% for k, v, _ in SOURCES %}<option value="{{ k }}" {{ 'selected' if args.get('source')==k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <select name="sort">
+    <option value="score" {{ 'selected' if args.get('sort','score')=='score' }}>Sort: score</option>
+    <option value="new" {{ 'selected' if args.get('sort')=='new' }}>Sort: newest</option>
+    <option value="followup" {{ 'selected' if args.get('sort')=='followup' }}>Sort: follow-up date</option>
+    <option value="next" {{ 'selected' if args.get('sort')=='next' }}>Sort: next automated step</option>
+    <option value="name" {{ 'selected' if args.get('sort')=='name' }}>Sort: name</option>
+  </select>
+  {% if team_users and (not me or me.role != 'agent') %}
+  <select name="assigned"><option value="">Anyone</option><option value="none" {{ 'selected' if args.get('assigned')=='none' }}>Owner / unassigned</option>
+    {% for u in team_users %}<option value="{{ u.id }}" {{ 'selected' if args.get('assigned')==u.id|string }}>{{ u.name }}</option>{% endfor %}</select>
+  {% endif %}
+  <button class="btn">Filter</button>
+  {% if args %}<a class="small" href="{{ url_for('leads') }}">Clear</a>{% endif %}
+</form>
+
+<form method="post" action="{{ url_for('leads_bulk') }}">
+<div class="card flush">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:30px"><input type="checkbox" data-check-all=".row-check"></th>
+        <th>Contact</th><th>Type</th><th>Source</th><th>Status</th><th>Score</th><th>Follow-up</th><th>Reach</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for l in leads %}
+      <tr>
+        <td><input type="checkbox" class="row-check" name="ids" value="{{ l.id }}"></td>
+        <td>
+          <a href="{{ url_for('lead_detail', lead_id=l.id) }}"><strong>{{ lead_name(l) }}</strong></a>
+          <div class="small muted">{% if l.lead_type in ['seller','landlord','past_client'] %}{{ l.address }}{% if l.city %}, {{ l.city }}{% endif %}{% else %}{{ l.area }}{% if l.price_max %} · up to {{ l.price_max|money }}{% endif %}{% endif %}</div>
+        </td>
+        <td>{{ type_pill(l.lead_type) }} {{ role_pills(l) }}</td>
+        <td class="small">{{ SOURCE_LABELS.get(l.source, l.source) }}</td>
+        <td class="small">{{ STATUS_LABELS[l.status] }}</td>
+        <td>{{ temp_pill(l.score) }}</td>
+        <td class="small">{% if l.next_follow_up %}<strong>{{ l.next_follow_up|datefmt('%b %-d') }}</strong><br>{% endif %}{% if l.next_action_at %}<span class="muted">{{ l.seq_name }}: next {{ l.next_action_at|local('%b %-d') }}</span>{% elif not l.next_follow_up %}<span class="muted">—</span>{% endif %}</td>
+        <td class="small nowrap">
+          {% if l.email %}<span class="pill {{ 'bad' if l.opted_out_email else 'ok' }}" title="{{ l.email }}">✉</span>{% endif %}
+          {% if l.phone %}<span class="pill {{ 'bad' if l.opted_out_sms else ('ok' if l.sms_consent else 'dry') }}" title="{{ 'Texts OK' if l.sms_consent and not l.opted_out_sms else 'No texting consent' }}">💬</span>{% endif %}
+          {% if l.do_not_contact %}<span class="pill bad" title="Do not contact">⛔</span>{% elif l.dnc %}<span class="pill bad" title="On Do Not Call list">DNC</span>{% endif %}
+          {% if l.has_agent %}<span class="pill dry" title="Working with another agent">agent</span>{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="empty" style="padding:20px">No contacts match. <a href="{{ url_for('import_leads') }}">Import some</a> or <a href="{{ url_for('lead_new') }}">add one</a>.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if leads %}
+<div class="btn-row" style="margin-top:12px">
+  <span class="small muted">With selected:</span>
+  <select name="action" style="width:auto">
+    <option value="auto_enroll">Start best-matching sequence</option>
+    {% for q in seqs %}<option value="seq:{{ q.id }}">Start: {{ q.name }}</option>{% endfor %}
+    <option value="stop">Stop follow-up</option>
+    {% for k, v in TYPES %}<option value="role:{{ k }}">Add tag: {{ v }}</option>{% endfor %}
+    {% if team_users and (not me or me.role != 'agent') %}<option value="assign:">Assign to: owner (me)</option>{% for u in team_users %}<option value="assign:{{ u.id }}">Assign to: {{ u.name }}</option>{% endfor %}{% endif %}
+    {% for k, v in STATUSES %}<option value="status:{{ k }}">Set status: {{ v }}</option>{% endfor %}
+    <option value="delete">Delete</option>
+  </select>
+  <button class="btn">Apply</button>
+</div>
+{% endif %}
+</form>
+<p class="small muted" style="margin-top:12px">✉ green = can email · 💬 green = has texting consent, grey = no consent (texts are skipped) · red = opted out · DNC = on Do Not Call list (cold calls skipped) · ⛔ = do not contact at all · agent = working with another agent</p>
+{% endblock %}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Almost ready · Hub</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="capture-body">
+  <div class="capture">
+    <div class="card">
+      <h1>Almost ready</h1>
+      {% if error == 'no_database' %}
+        <p>The app is online, but it doesn't have a database yet, so it can't save leads.</p>
+        <ol class="small">
+          <li>Open your project in the Vercel dashboard and go to the <strong>Storage</strong> tab.</li>
+          <li>Click <strong>Create Database</strong>, choose <strong>Neon (Postgres)</strong>, pick the free plan, and connect it to this project.</li>
+          <li>Redeploy the project (Deployments → ⋯ → Redeploy), or ask Claude to redeploy it.</li>
+        </ol>
+      {% elif error == 'no_password' %}
+        <p>This dashboard needs a login password before it can be used online. Add an <code>ADMIN_PASSWORD</code> environment variable to the project in Vercel and redeploy.</p>
+      {% else %}
+        <p>The app couldn't connect to its database.</p>
+        <p class="small muted" style="white-space:pre-wrap">{{ error }}</p>
+      {% endif %}
+    </div>
+  </div>
+</body>
+</html>

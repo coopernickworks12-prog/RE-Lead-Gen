@@ -1,0 +1,8 @@
+data/
+.venv/
+__pycache__/
+*.pyc
+samples/
+start-mac.command
+start-windows.bat
+.vercel/

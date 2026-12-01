@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import temp_pill, type_pill, lead_name %}
+{% block title %}Calls &amp; tasks · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Calls &amp; tasks</h1><div class="muted">Highest-scoring leads first. Call tasks are never created for cold leads on the Do Not Call list.</div></div>
+  <div class="btn-row">
+    <a class="btn {{ 'primary' if show=='due' }}" href="{{ url_for('tasks') }}">Due now</a>
+    <a class="btn {{ 'primary' if show=='all' }}" href="{{ url_for('tasks', show='all') }}">All open</a>
+    <a class="btn {{ 'primary' if show=='done' }}" href="{{ url_for('tasks', show='done') }}">Completed</a>
+  </div>
+</div>
+{% if not in_window %}<div class="banner warn">It's outside your calling hours ({{ window[0] }}:00–{{ window[1] }}:00). Florida doesn't allow sales calls before 8 a.m. or after 8 p.m. Returning a client's call is fine.</div>{% endif %}
+<div class="card flush">
+  <table>
+    <thead><tr><th>Task</th><th>Lead</th><th>Phone</th><th>Score</th><th>Due</th><th></th></tr></thead>
+    <tbody>
+    {% for t in tasks %}
+      <tr>
+        <td><strong>{{ t.title }}</strong>{% if t.outcome %}<div class="small muted">{{ t.outcome }}</div>{% endif %}</td>
+        <td><a href="{{ url_for('lead_detail', lead_id=t.lead_id) }}">{{ lead_name(t) }}</a> {{ type_pill(t.lead_type) }}</td>
+        <td class="nowrap">{% if t.phone %}<a href="tel:{{ t.phone }}">{{ t.phone|phone }}</a>{% if t.dnc and not t.inbound %} <span class="pill bad">DNC</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{{ temp_pill(t.score) }}</td>
+        <td class="small nowrap">{{ t.due_at|local }}</td>
+        <td class="nowrap">
+          {% if not t.done %}
+          <form method="post" action="{{ url_for('task_done', task_id=t.id) }}" class="btn-row">
+            <select name="outcome" style="width:auto" class="small">
+              <option>Done</option><option>No answer</option><option>Left voicemail</option><option>Talked</option><option>Skipped</option>
+            </select>
+            <button class="btn sm">✓</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="empty" style="padding:20px">No tasks here.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="small muted" style="margin-top:10px">Tip: log the actual call result on the lead's page ("Log a call") to update their status automatically.</p>
+{% endblock %}

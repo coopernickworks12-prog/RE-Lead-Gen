@@ -1,0 +1,261 @@
+{% extends "base.html" %}
+{% from "_macros.html" import temp_pill, type_pill, role_pills, lead_name, channel_label %}
+{% block title %}{{ lead_name(lead) }} · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="btn-row" style="margin-bottom:6px">{{ type_pill(lead.lead_type) }} {{ role_pills(lead) }} {{ temp_pill(lead.score) }} <span class="pill">{{ STATUS_LABELS[lead.status] }}</span>
+      {% if lead.do_not_contact %}<span class="pill bad">⛔ Do not contact</span>{% endif %}
+      {% if lead.has_agent %}<span class="pill dry">Working with another agent</span>{% endif %}</div>
+    <h1>{{ lead_name(lead) }}</h1>
+    <div class="muted">{{ SOURCE_LABELS.get(lead.source, lead.source) }}{% if open_house %} at <a href="{{ url_for('open_house_detail', oh_id=open_house.id) }}">{{ open_house.address }}</a>{% endif %} · added {{ lead.created_at|local('%b %-d, %Y') }}</div>
+  </div>
+  <div class="btn-row">
+    <form class="inline" method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}">
+      <input type="hidden" name="action" value="status">
+      <select name="status" onchange="this.form.submit()" style="width:auto">
+        {% for k, v in STATUSES %}<option value="{{ k }}" {{ 'selected' if lead.status==k }}>{{ v }}</option>{% endfor %}
+      </select>
+    </form>
+    <a class="btn" href="{{ url_for('deal_new', lead_id=lead.id) }}">Start a deal</a>
+    {% if lead.lead_type in ['investor','buyer','seller','landlord'] or 'investor' in roles_of(lead) %}<a class="btn" href="{{ url_for('analyzer_new', lead_id=lead.id, strategy='rental') }}">Analyze a deal</a>{% endif %}
+    <a class="btn" href="{{ url_for('lead_edit', lead_id=lead.id) }}">Edit</a>
+  </div>
+</div>
+
+<div class="grid g-side">
+  <div>
+    <!-- Sequence -->
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head">
+        <h2>Automated follow-up</h2>
+        {% if lead.next_action_at %}
+          <form class="inline" method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}"><input type="hidden" name="action" value="stop"><button class="btn sm">Stop</button></form>
+        {% endif %}
+      </div>
+      {% if seq %}
+        <p class="small">
+          <strong>{{ seq.name }}</strong> ·
+          {% if lead.next_action_at %}next step {{ lead.next_action_at|local }}
+          {% elif lead.status in ['replied','hot','appointment','client','closed','dead'] %}paused because status is "{{ STATUS_LABELS[lead.status] }}"
+          {% else %}finished or stopped{% endif %}
+        </p>
+        {% for st in steps %}
+          <div class="step {{ 'done' if st.done }} {{ 'current' if st.current }}">
+            <div class="head">
+              <strong>Day {{ st.day_offset }}</strong> <span class="pill">{{ channel_label(st.channel) }}</span>
+              {% if st.done %}<span class="pill ok">done</span>{% elif st.current %}<span class="pill warm">next</span>{% endif %}
+              {% if st.blocked and not st.done %}<span class="pill bad" title="This step will be skipped">will skip: {{ st.blocked }}</span>{% endif %}
+            </div>
+            <details>
+              <summary class="small muted">{{ st.rendered_subject or (st.rendered_body[:80] ~ '…') }}</summary>
+              {% if st.channel == 'email' %}<div class="small" style="margin-top:6px"><strong>Subject:</strong> {{ st.rendered_subject }}</div>{% endif %}
+              <pre>{{ st.rendered_body }}</pre>
+            </details>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="muted small">Not on a sequence.</p>
+      {% endif %}
+      <form method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}" class="btn-row" style="margin-top:10px">
+        <input type="hidden" name="action" value="enroll">
+        <select name="sequence_id" style="width:auto">
+          <option value="">Best match for this contact</option>
+          {% for q in seqs %}<option value="{{ q.id }}">{{ q.name }}</option>{% endfor %}
+        </select>
+        <button class="btn">{{ 'Restart / switch sequence' if seq else 'Start sequence' }}</button>
+      </form>
+    </div>
+
+    <!-- Send now -->
+    <div class="card" style="margin-bottom:16px">
+      <h2>Send a message now</h2>
+      <form method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}">
+        <input type="hidden" name="action" value="send">
+        <div class="btn-row field">
+          <label class="check" style="margin:0"><input type="radio" name="channel" value="email" checked onchange="document.getElementById('subj').style.display='block'"> Email {% if checks.email %}<span class="pill bad">{{ checks.email }}</span>{% endif %}</label>
+          <label class="check" style="margin:0"><input type="radio" name="channel" value="sms" onchange="document.getElementById('subj').style.display='none'"> Text {% if checks.sms %}<span class="pill bad">{{ checks.sms }}</span>{% endif %}</label>
+        </div>
+        <div class="field" id="subj"><input type="text" name="subject" placeholder="Subject"></div>
+        <div class="field"><textarea name="body" placeholder="Hi {first_name}, …  (merge fields like {first_name} and {address} work here)"></textarea></div>
+        <div class="btn-row">
+          <button class="btn primary">Send</button>
+          <label class="check small" style="margin:0"><input type="checkbox" name="fh_reviewed"> I've reviewed any fair-housing warnings</label>
+        </div>
+      </form>
+    </div>
+
+    <!-- Timeline -->
+    <div class="card">
+      <h2>Timeline</h2>
+      <ul class="timeline">
+      {% for e in timeline %}
+        {% if e.type == 'msg' %}
+          <li class="{{ e.direction }}">
+            <div class="meta">
+              {{ 'Received' if e.direction == 'in' else 'Sent' }} {{ channel_label(e.channel)|lower }} · {{ e.at|local }}
+              {% if e.status == 'dry_run' %}<span class="pill dry">preview only (dry run)</span>{% elif e.status == 'failed' %}<span class="pill bad">failed</span>{% endif %}
+            </div>
+            {% if e.subject %}<div><strong>{{ e.subject }}</strong></div>{% endif %}
+            <div class="body">{{ e.body }}</div>
+            {% if e.error %}<div class="small" style="color:var(--err)">{{ e.error }}</div>{% endif %}
+          </li>
+        {% else %}
+          <li><div class="meta">{{ e.kind|replace('_',' ')|capitalize }} · {{ e.at|local }}</div><div style="white-space:pre-wrap">{{ e.detail }}</div></li>
+        {% endif %}
+      {% else %}
+        <li><div class="muted">Nothing yet.</div></li>
+      {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <div>
+    {% if team_users %}
+    <div class="card" style="margin-bottom:16px">
+      <h2>Assigned to</h2>
+      {% if me and me.role == 'agent' %}<p class="small">{{ assignee or 'Owner' }}</p>{% else %}
+      <form method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}" class="btn-row">
+        <input type="hidden" name="action" value="assign">
+        <select name="assigned_to" onchange="this.form.submit()" style="width:auto"><option value="">Owner (me)</option>
+          {% for u in team_users %}<option value="{{ u.id }}" {{ 'selected' if lead.assigned_to==u.id }}>{{ u.name }} · {{ ROLE_LABELS[u.role] }}</option>{% endfor %}</select>
+      </form>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if deals %}
+    <div class="card" style="margin-bottom:16px">
+      <h2>Deals</h2>
+      {% for d in deals %}<div class="small" style="padding:5px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('deal_detail', did=d.id) }}"><strong>{{ d.title or d.address or 'Deal' }}</strong></a><br>
+        <span class="muted">{{ SIDE_LABELS.get(d.side, d.side) }} · {{ STAGE_LABELS.get(d.stage, d.stage) }} · {{ d.c.net|usd }} to you</span></div>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% set an = analyses_for(lead.id) %}
+    {% if an %}
+    <div class="card" style="margin-bottom:16px">
+      <h2>Deal analyses</h2>
+      {% for a in an %}<div class="small" style="padding:5px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('analyzer_edit', aid=a.id) }}"><strong>{{ a.name }}</strong></a><br>
+        <span class="muted">rental {{ a.res.rental.cash_flow_monthly|usd }}/mo · flip {{ a.res.flip.profit|usd }} · {{ a.updated_at|local('%b %-d') }}</span></div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Next follow-up</h2>
+      <form method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}" class="btn-row">
+        <input type="hidden" name="action" value="follow_up">
+        <input type="date" name="next_follow_up" value="{{ lead.next_follow_up or '' }}" style="width:auto">
+        <button class="btn sm">Save</button>
+      </form>
+      {% if lead.next_follow_up and lead.next_follow_up <= today %}<p class="small" style="color:var(--hot);margin:8px 0 0">Due now</p>{% endif %}
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Appointments</h2>
+      {% for a in appts %}
+        <div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)">
+          <strong>{{ a.title }}</strong> {% if a.status != 'scheduled' %}<span class="pill dry">{{ a.status|replace('_',' ') }}</span>{% endif %}<br>
+          <span class="muted">{{ a.starts_at|local('%a %b %-d, %-I:%M %p') }}{% if a.location %} · {{ a.location }}{% endif %}</span><br>
+          <a href="{{ gcal_link(a, lead) }}" target="_blank" rel="noopener">Add to Google Calendar</a>
+          {% if a.status == 'scheduled' %}
+          <form class="inline" method="post" action="{{ url_for('appointment_update', appt_id=a.id) }}">
+            · <button class="btn sm" name="status" value="done">Done</button>
+            <button class="btn sm" name="status" value="no_show">No-show</button>
+            <button class="btn sm" name="status" value="cancelled">Cancel</button>
+          </form>
+          {% endif %}
+        </div>
+      {% endfor %}
+      <form method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}" style="margin-top:10px">
+        <input type="hidden" name="action" value="appointment">
+        <div class="field"><select name="kind">
+          <option value="listing_appointment">Listing appointment</option>
+          <option value="buyer_consultation">Buyer consultation</option>
+          <option value="showing">Showing</option>
+          <option value="rental_showing">Rental showing</option>
+          <option value="investor_meeting">Investor meeting</option>
+          <option value="meeting">Other meeting</option>
+        </select></div>
+        <div class="field"><input type="datetime-local" name="when"></div>
+        <div class="field"><input type="text" name="location" placeholder="Location (optional)"></div>
+        <button class="btn sm">Book appointment</button>
+      </form>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Contact</h2>
+      <dl class="kv">
+        <dt>Email</dt><dd>{% if lead.email %}<a href="mailto:{{ lead.email }}">{{ lead.email }}</a>{% if lead.opted_out_email %} <span class="pill bad">unsubscribed</span>{% endif %}{% else %}<span class="muted">none</span>{% endif %}</dd>
+        <dt>Phone</dt><dd>{% if lead.phone %}<a href="tel:{{ lead.phone }}">{{ lead.phone|phone }}</a>{% if lead.dnc %} <span class="pill bad">DNC</span>{% endif %}{% else %}<span class="muted">none</span>{% endif %}</dd>
+        <dt>Texting</dt><dd>{% if lead.opted_out_sms %}<span class="pill bad">opted out</span>{% elif lead.sms_consent %}<span class="pill ok">consent on file</span>{% else %}<span class="pill dry">no consent</span>{% endif %}</dd>
+        <dt>Calling</dt><dd>{% if checks.call %}<span class="pill bad">{{ checks.call }}</span>{% else %}<span class="pill ok">OK to call</span>{% endif %}</dd>
+        {% if lead.lead_type == 'seller' %}
+          <dt>Property</dt><dd>{{ lead.address }}{% if lead.city %}<br>{{ lead.city }}, {{ lead.state }} {{ lead.zip }}{% endif %}</dd>
+          {% if lead.years_owned is not none %}<dt>Years owned</dt><dd>{{ lead.years_owned }}</dd>{% endif %}
+          {% if lead.equity_pct is not none %}<dt>Equity</dt><dd>{{ lead.equity_pct }}%</dd>{% endif %}
+          {% if lead.absentee %}<dt>Owner</dt><dd>Absentee</dd>{% endif %}
+        {% else %}
+          <dt>Area</dt><dd>{{ lead.area or '—' }}</dd>
+          <dt>Budget</dt><dd>{% if lead.price_min %}{{ lead.price_min|money }} – {% endif %}{{ lead.price_max|money if lead.price_max else '—' }}</dd>
+          <dt>Pre-approved</dt><dd>{{ 'Yes' if lead.preapproved else 'No / unknown' }}</dd>
+        {% endif %}
+        {% if lead.birthday %}<dt>Birthday</dt><dd>{{ lead.birthday|replace('-', '/') }}</dd>{% endif %}
+        {% if lead.home_anniversary %}<dt>Home anniversary</dt><dd>{{ lead.home_anniversary|datefmt }}</dd>{% endif %}
+        <dt>Timeframe</dt><dd>{{ (lead.timeframe_months ~ ' months') if lead.timeframe_months is not none else '—' }}</dd>
+        <dt>Last contact</dt><dd>{{ lead.last_contacted_at|local or '—' }}</dd>
+        <dt>Last reply</dt><dd>{{ lead.last_reply_at|local or '—' }}</dd>
+      </dl>
+      {% if lead.notes %}<p class="small" style="margin-top:10px;white-space:pre-wrap">{{ lead.notes }}</p>{% endif %}
+      {% if lead.consent_text %}<details class="small" style="margin-top:8px"><summary class="muted">Consent record</summary><p class="small">{{ lead.consent_text }}{% if lead.sms_consent_at %} ({{ lead.sms_consent_at|local }}){% endif %}</p></details>{% endif %}
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Log a call</h2>
+      <p class="small muted" style="margin:0 0 8px">{{ attempts }} of {{ max_attempts }} calls/texts in the last 24 hours{% if not in_window %} · <span style="color:var(--hot)">outside calling hours ({{ window[0] }}:00–{{ window[1] }}:00)</span>{% endif %}</p>
+      {% if attempts >= max_attempts and not lead.inbound %}<p class="small" style="color:var(--hot);margin:0 0 8px">Florida limit reached: wait 24 hours before another sales call or text.</p>{% endif %}
+      <form method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}">
+        <input type="hidden" name="action" value="call_log">
+        <div class="field"><select name="outcome">
+          {% for o in ['No answer', 'Left voicemail', 'Talked: interested', 'Talked: set appointment', 'Talked: follow up later', 'Talked: not interested', 'Working with another agent', 'Wrong number', 'Asked not to be called'] %}<option>{{ o }}</option>{% endfor %}
+        </select></div>
+        <div class="field"><input type="text" name="note" placeholder="Notes (optional)"></div>
+        <button class="btn">Log call</button>
+      </form>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Tasks</h2>
+      {% for t in tasks %}
+        <div class="small" style="padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px">
+          <span {% if t.done %}style="text-decoration:line-through;color:var(--muted)"{% endif %}>{{ t.title }}<br><span class="muted">{{ t.due_at|local }}</span></span>
+          {% if not t.done %}<form method="post" action="{{ url_for('task_done', task_id=t.id) }}"><button class="btn sm">Done</button></form>{% endif %}
+        </div>
+      {% endfor %}
+      <form method="post" action="{{ url_for('task_add') }}" style="margin-top:10px">
+        <input type="hidden" name="lead_id" value="{{ lead.id }}">
+        <div class="field"><input type="text" name="title" placeholder="e.g. Send comps"></div>
+        <div class="btn-row"><input type="date" name="due" style="width:auto"><button class="btn sm">Add task</button></div>
+      </form>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Add a note</h2>
+      <form method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}">
+        <input type="hidden" name="action" value="note">
+        <div class="field"><textarea name="note" style="min-height:60px"></textarea></div>
+        <button class="btn">Save note</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Opt-outs</h2>
+      <div class="btn-row">
+        {% if not lead.do_not_contact %}<form class="inline" method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}"><input type="hidden" name="action" value="do_not_contact"><button class="btn sm danger" data-confirm="Stop ALL contact with this person (email, texts, calls, automation)?">⛔ Do not contact</button></form>{% endif %}
+        {% if not lead.opted_out_email %}<form class="inline" method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}"><input type="hidden" name="action" value="optout_email"><button class="btn sm">Unsubscribe from email</button></form>{% endif %}
+        {% if not lead.opted_out_sms %}<form class="inline" method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}"><input type="hidden" name="action" value="optout_sms"><button class="btn sm">Opt out of texts</button></form>{% endif %}
+        <form class="inline" method="post" action="{{ url_for('lead_action', lead_id=lead.id) }}"><input type="hidden" name="action" value="delete"><button class="btn sm danger" data-confirm="Delete this contact and its history?">Delete contact</button></form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

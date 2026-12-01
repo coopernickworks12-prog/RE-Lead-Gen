@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Open houses · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Open houses</h1><div class="muted">Each open house gets a QR code. Visitors scan it, sign in on their phone, and land in your contacts with the right follow-up.</div></div></div>
+<div class="grid g-side">
+  <div class="card flush">
+    <table>
+      <thead><tr><th>Property</th><th>Date</th><th>Sign-ins</th><th></th></tr></thead>
+      <tbody>
+      {% for o in rows %}
+        <tr>
+          <td><a href="{{ url_for('open_house_detail', oh_id=o.id) }}"><strong>{{ o.address }}</strong></a>{% if o.city %}<div class="small muted">{{ o.city }}</div>{% endif %}</td>
+          <td class="small">{{ o.date|datefmt('%a %b %-d, %Y') }}{% if o.start_time %}<div class="muted">{{ o.start_time }}{% if o.end_time %}–{{ o.end_time }}{% endif %}</div>{% endif %}</td>
+          <td>{{ o.n }}</td>
+          <td><a class="btn sm" href="{{ url_for('open_house_detail', oh_id=o.id) }}">QR &amp; visitors</a></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4" class="empty" style="padding:20px">No open houses yet. Add one on the right.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" class="card">
+    <h2>New open house</h2>
+    <div class="field"><label>Property address</label><input type="text" name="address" required></div>
+    <div class="field"><label>City</label><input type="text" name="city" placeholder="Sarasota"></div>
+    <div class="field"><label>Date</label><input type="date" name="date" value="{{ today }}"></div>
+    <div class="fields">
+      <div class="field"><label>Start</label><input type="text" name="start_time" placeholder="1:00 PM"></div>
+      <div class="field"><label>End</label><input type="text" name="end_time" placeholder="4:00 PM"></div>
+    </div>
+    <div class="field"><label>Listing agent <span class="muted">(if not you)</span></label><input type="text" name="listing_agent"></div>
+    <div class="field"><label>Notes</label><textarea name="notes" style="min-height:60px"></textarea></div>
+    <p class="help">Get the listing agent's and seller's permission before hosting, and follow your brokerage's open house rules.</p>
+    <button class="btn primary">Create &amp; get QR code</button>
+  </form>
+</div>
+{% endblock %}

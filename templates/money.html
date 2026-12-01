@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Money · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Money · {{ m.year }}</h1><div class="muted">Commissions, expenses and mileage for the year. Not tax advice: share the exports with your tax professional.</div></div>
+  <div class="btn-row">
+    <a class="btn" href="{{ url_for('money', year=m.year - 1) }}">← {{ m.year - 1 }}</a>
+    <a class="btn" href="{{ url_for('money', year=m.year + 1) }}">{{ m.year + 1 }} →</a>
+  </div>
+</div>
+<div class="stats">
+  <div class="stat"><div class="n">{{ m.income_total|usd }}</div><div class="l">Income to you ({{ m.deals|length }} closed deal{{ 's' if m.deals|length != 1 }})</div></div>
+  <div class="stat"><div class="n" style="color:var(--warm)">{{ m.set_aside|usd }}</div><div class="l">Set aside for taxes ({{ '%g'|format(m.tax_pct) }}%)</div></div>
+  <div class="stat"><div class="n">{{ m.expenses_total|usd }}</div><div class="l">Expenses</div></div>
+  <div class="stat"><div class="n">{{ m.mileage_total|usd }}</div><div class="l">Mileage deduction ({{ '%.0f'|format(m.miles_total) }} mi)</div></div>
+  <div class="stat"><div class="n {{ 'pos' if m.profit >= 0 else 'neg' }}">{{ m.profit|usd }}</div><div class="l">Estimated profit</div></div>
+  <div class="stat"><div class="n">{{ m.pending|usd }}</div><div class="l">Pending (under contract)</div></div>
+</div>
+
+<div class="grid g-side">
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h2>Income goal</h2><a class="small" href="{{ url_for('settings') }}#money">Edit goal</a></div>
+      {% if m.goal %}
+        <div class="goal"><div class="row"><span>{{ m.income_total|usd }} of {{ m.goal|usd }}</span><span class="muted">{{ m.goal_pct|pct }}</span></div>
+          <div class="bar"><span style="width:{{ [m.goal_pct or 0, 100]|min }}%"></span></div></div>
+        <p class="small muted">To be on pace today you'd be at {{ m.on_pace|usd }}.</p>
+      {% endif %}
+      <div class="months">
+        {% set peak = (m.monthly|map(attribute='income')|max) or 1 %}
+        {% for mo in m.monthly %}
+          <div class="mcol" title="{{ mo.month }}: {{ mo.income|usd }}"><div class="mbar" style="height:{{ (100 * mo.income / peak)|round|int if peak else 0 }}%"></div><span>{{ mo.month[0] }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card flush" style="margin-bottom:16px" id="income">
+      <div style="padding:14px 16px 0" class="card-head"><h2>Commissions &amp; income</h2><a class="small" href="{{ url_for('money_export', kind='income', year=m.year) }}">Export CSV</a></div>
+      <table>
+        <thead><tr><th>Date</th><th>Deal / source</th><th>Gross</th><th>Net to you</th><th>Set aside</th></tr></thead>
+        <tbody>
+        {% for d in m.deals %}
+          <tr><td class="small">{{ d.when|datefmt('%b %-d') }}</td><td><a href="{{ url_for('deal_detail', did=d.id) }}">{{ d.title or d.address or 'Deal' }}</a><div class="small muted">{{ SIDE_LABELS.get(d.side, d.side) }}{% if d.first_name %} · {{ d.first_name }} {{ d.last_name }}{% endif %}</div></td>
+            <td>{{ d.c.gross|usd }}</td><td><strong>{{ d.c.net|usd }}</strong></td><td>{{ d.set_aside|usd }}</td></tr>
+        {% endfor %}
+        {% for i in m.incomes %}
+          <tr><td class="small">{{ i.date|datefmt('%b %-d') }}</td><td>{{ i.source or 'Other income' }}<div class="small muted">{{ i.notes }}</div></td><td></td><td>{{ (i.amount_cents / 100)|usd }}</td>
+            <td><form method="post" class="inline"><input type="hidden" name="action" value="del_income"><input type="hidden" name="id" value="{{ i.id }}"><button class="btn sm">×</button></form></td></tr>
+        {% endfor %}
+        {% if not m.deals and not m.incomes %}<tr><td colspan="5" class="empty" style="padding:16px">Closed deals show up here automatically.</td></tr>{% endif %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card flush" style="margin-bottom:16px" id="expense">
+      <div style="padding:14px 16px 0" class="card-head"><h2>Expenses</h2><a class="small" href="{{ url_for('money_export', kind='expenses', year=m.year) }}">Export CSV</a></div>
+      <table>
+        <thead><tr><th>Date</th><th>Category</th><th>Vendor</th><th>Amount</th><th></th></tr></thead>
+        <tbody>
+        {% for e in m.expenses %}
+          <tr><td class="small">{{ e.date|datefmt('%b %-d') }}</td><td class="small">{{ e.category }}</td><td class="small">{{ e.vendor }}<div class="muted">{{ e.notes }}</div></td><td>{{ (e.amount_cents / 100)|usd(2) }}</td>
+            <td><form method="post" class="inline"><input type="hidden" name="action" value="del_expense"><input type="hidden" name="id" value="{{ e.id }}"><button class="btn sm">×</button></form></td></tr>
+        {% else %}<tr><td colspan="5" class="empty" style="padding:16px">No expenses yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      {% if m.by_cat %}<div style="padding:10px 16px" class="small">{% for c, v in m.by_cat %}{{ c }}: <strong>{{ v|usd }}</strong>{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+    </div>
+
+    <div class="card flush" id="mileage">
+      <div style="padding:14px 16px 0" class="card-head"><h2>Mileage</h2><a class="small" href="{{ url_for('money_export', kind='mileage', year=m.year) }}">Export CSV</a></div>
+      <table>
+        <thead><tr><th>Date</th><th>Purpose</th><th>Miles</th><th>Deduction</th><th></th></tr></thead>
+        <tbody>
+        {% for x in m.miles %}
+          <tr><td class="small">{{ x.date|datefmt('%b %-d') }}</td><td class="small">{{ x.purpose }}</td><td>{{ '%.1f'|format(x.miles) }}</td><td>{{ x.deduction|usd(2) }} <span class="small muted">@ {{ '%g'|format(x.rate * 100) }}¢</span></td>
+            <td><form method="post" class="inline"><input type="hidden" name="action" value="del_mileage"><input type="hidden" name="id" value="{{ x.id }}"><button class="btn sm">×</button></form></td></tr>
+        {% else %}<tr><td colspan="5" class="empty" style="padding:16px">No trips logged yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div>
+    <form method="post" class="card" style="margin-bottom:16px">
+      <input type="hidden" name="action" value="expense"><h2>Add expense</h2>
+      <div class="fields"><div class="field"><label>Date</label><input type="date" name="date" value="{{ today }}"></div><div class="field"><label>Amount</label><input type="text" name="amount" placeholder="$"></div></div>
+      <div class="field"><label>Category</label><select name="category">{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Vendor</label><input type="text" name="vendor"></div>
+      <div class="field"><label>Notes</label><input type="text" name="notes" placeholder="Keep the receipt!"></div>
+      <button class="btn primary">Add expense</button>
+    </form>
+    <form method="post" class="card" style="margin-bottom:16px">
+      <input type="hidden" name="action" value="mileage"><h2>Log a trip</h2>
+      <div class="fields"><div class="field"><label>Date</label><input type="date" name="date" value="{{ today }}"></div><div class="field"><label>Miles</label><input type="text" name="miles"></div></div>
+      <div class="field"><label>Purpose</label><input type="text" name="purpose" placeholder="Showing at 55 Palm Ave with the Harts"></div>
+      <p class="help">Using the IRS rate of {{ '%g'|format(irs_now * 100) }}¢/mile for today. The IRS wants a log with the date, miles and business purpose.</p>
+      <button class="btn primary">Log trip</button>
+    </form>
+    <form method="post" class="card">
+      <input type="hidden" name="action" value="income"><h2>Other income</h2>
+      <p class="small muted">Commissions come in automatically from closed deals. Add anything else here (referral checks, bonuses).</p>
+      <div class="fields"><div class="field"><label>Date</label><input type="date" name="date" value="{{ today }}"></div><div class="field"><label>Amount to you</label><input type="text" name="amount" placeholder="$"></div></div>
+      <div class="field"><label>Source</label><input type="text" name="source"></div>
+      <button class="btn">Add income</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

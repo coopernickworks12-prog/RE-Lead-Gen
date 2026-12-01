@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% from "_macros.html" import temp_pill, type_pill, lead_name, channel_label %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ greeting }}{% if s.agent_name %}, {{ s.agent_name.split(' ')[0] }}{% endif %}</h1>
+    <div class="muted">{{ today.strftime('%A, %B %d').replace(' 0', ' ') }} · {% if in_window %}Inside your calling hours{% else %}Outside calling hours: no sales calls or texts right now{% endif %}</div>
+  </div>
+  <div class="btn-row">
+    <a class="btn" href="{{ url_for('lead_new') }}">+ Contact</a>
+    <form class="inline" method="post" action="{{ url_for('check_replies_now') }}"><button class="btn">Check replies</button></form>
+    <form class="inline" method="post" action="{{ url_for('run_now') }}"><button class="btn primary">Run follow-ups now</button></form>
+  </div>
+</div>
+
+{% if backup_due %}
+<div class="banner info">It's been over a week since your last backup. <a href="{{ url_for('backup_zip') }}">Download a backup</a> (one spreadsheet per table) and keep it somewhere safe.</div>
+{% endif %}
+
+{% if not stats.total %}
+<div class="card" style="margin-bottom:16px">
+  <h2>Get started</h2>
+  <ol style="margin:0;padding-left:20px">
+    <li>Fill in your details in <a href="{{ url_for('settings') }}">Settings</a>: name, brokerage, license number, email account.</li>
+    <li>Add your sphere: friends, family, past coworkers. <a href="{{ url_for('import_leads') }}">Import a spreadsheet</a> or <a href="{{ url_for('lead_new', type='sphere') }}">add them one at a time</a>.</li>
+    <li>Set up your first <a href="{{ url_for('open_houses') }}">open house</a> and print the QR sign-in sheet.</li>
+    <li>Read through your <a href="{{ url_for('sequences') }}">follow-up messages</a> and make them sound like you.</li>
+  </ol>
+</div>
+{% endif %}
+
+<div class="grid g-side">
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h2>Today's follow-ups</h2><a class="small" href="{{ url_for('tasks') }}">All tasks →</a></div>
+      {% if tasks or follow_ups %}
+      <ul class="list">
+        {% for l in follow_ups %}
+        <li style="display:flex;justify-content:space-between;gap:10px;align-items:center">
+          <div>
+            <a href="{{ url_for('lead_detail', lead_id=l.id) }}"><strong>Follow up with {{ lead_name(l) }}</strong></a>
+            <div class="small muted">{{ type_pill(l.lead_type) }} {% if l.phone %}{{ l.phone|phone }} · {% endif %}{{ 'due ' ~ (l.next_follow_up|datefmt('%b %-d')) }}</div>
+          </div>
+          <a class="btn sm" href="{{ url_for('lead_detail', lead_id=l.id) }}">Open</a>
+        </li>
+        {% endfor %}
+        {% for t in tasks %}
+        <li style="display:flex;justify-content:space-between;gap:10px;align-items:center">
+          <div>
+            <a href="{{ url_for('lead_detail', lead_id=t.lead_id) }}"><strong>{{ t.title }}</strong></a>
+            <div class="small muted">{{ type_pill(t.lead_type) }} {% if t.phone %}{{ t.phone|phone }} · {% endif %}due {{ t.due_at|local }}</div>
+          </div>
+          <form method="post" action="{{ url_for('task_done', task_id=t.id) }}"><button class="btn sm">Done</button></form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<div class="empty">Nothing due today.</div>{% endif %}
+    </div>
+
+    <div class="grid g2" style="margin-bottom:16px">
+      <div class="card">
+        <div class="card-head"><h2>Appointments</h2></div>
+        {% if appts %}
+        <ul class="list">
+          {% for a in appts %}
+          <li>
+            <strong>{{ a.title }}</strong>
+            <div class="small muted">{{ a.starts_at|local('%a %b %-d, %-I:%M %p') }}{% if a.location %} · {{ a.location }}{% endif %}</div>
+            <div class="small"><a href="{{ gcal_link(a, a) }}" target="_blank" rel="noopener">Add to Google Calendar</a>{% if a.lead_id %} · <a href="{{ url_for('lead_detail', lead_id=a.lead_id) }}">Contact</a>{% endif %}</div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<div class="empty">No appointments in the next 7 days. Book them from a contact's page.</div>{% endif %}
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>New contacts</h2><span class="small muted">last 24 hours</span></div>
+        {% if new_contacts %}
+        <ul class="list">
+          {% for l in new_contacts %}
+          <li><a href="{{ url_for('lead_detail', lead_id=l.id) }}"><strong>{{ lead_name(l) }}</strong></a> {{ type_pill(l.lead_type) }}
+            <div class="small muted">{{ SOURCE_LABELS.get(l.source, l.source) }} · {{ l.created_at|local }}</div></li>
+          {% endfor %}
+        </ul>
+        {% else %}<div class="empty">None yet today.</div>{% endif %}
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h2>Recent replies</h2><a class="small" href="{{ url_for('inbox') }}">Inbox →</a></div>
+      {% if replies %}
+      <ul class="list">
+        {% for m in replies %}
+        <li>
+          <a href="{{ url_for('lead_detail', lead_id=m.lead_id) }}"><strong>{{ lead_name(m) }}</strong></a>
+          <span class="small muted">· {{ channel_label(m.channel) }} · {{ m.created_at|local }}</span>
+          <div class="small" style="margin-top:2px">{{ (m.body or '')[:160] }}{% if (m.body or '')|length > 160 %}…{% endif %}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<div class="empty">No replies yet.</div>{% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Top prospects</h2><a class="small" href="{{ url_for('leads') }}">All contacts →</a></div>
+      {% if hot %}
+      <table><tbody>
+        {% for l in hot %}
+        <tr>
+          <td><a href="{{ url_for('lead_detail', lead_id=l.id) }}">{{ lead_name(l) }}</a><div class="small muted">{{ l.address or l.area or l.email }}</div></td>
+          <td>{{ type_pill(l.lead_type) }}</td>
+          <td class="small">{{ STATUS_LABELS[l.status] }}</td>
+          <td>{{ temp_pill(l.score) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody></table>
+      {% else %}<div class="empty">No prospects yet.</div>{% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h2>This week's goals</h2><a class="small" href="{{ url_for('settings') }}#goals">Edit</a></div>
+      {% for gl in goals %}
+        {% set pct = (100 * gl.done / gl.goal)|round|int if gl.goal else 100 %}
+        <div class="goal">
+          <div class="row"><span>{{ gl.label }}</span><span class="muted">{{ gl.done }} / {{ gl.goal }}</span></div>
+          <div class="bar"><span style="width:{{ [pct,100]|min }}%"></span></div>
+        </div>
+      {% endfor %}
+
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Your database</h2>
+      <div class="stats" style="grid-template-columns:1fr 1fr;margin:0">
+        <div class="stat"><div class="n">{{ stats.total }}</div><div class="l">Contacts</div></div>
+        <div class="stat"><div class="n" style="color:var(--hot)">{{ stats.hot }}</div><div class="l">Hot (70+)</div></div>
+        <div class="stat"><div class="n">{{ stats.in_sequence }}</div><div class="l">In follow-up</div></div>
+        <div class="stat"><div class="n">{{ stats.emails_today }} / {{ stats.sms_today }}</div><div class="l">Emails / texts today</div></div>
+      </div>
+      <div class="small" style="margin-top:10px;line-height:2">
+        {% for k, v in TYPES %}{% if by_type.get(k) %}<a href="{{ url_for('leads', type=k) }}">{{ v }}: {{ by_type[k] }}</a>{{ ' · ' if not loop.last }}{% endif %}{% endfor %}
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h2>Pipeline</h2><a class="small" href="{{ url_for('pipeline') }}">Board →</a></div>
+      <div class="bignum">{{ pipeline_value|usd }}<span>est. to you</span></div>
+      <div class="small">{% for k, v in STAGES if k in pipeline_counts %}{{ v }}: {{ pipeline_counts[k] }}{{ ' · ' if not loop.last }}{% endfor %}</div>
+    </div>
+
+    <div class="card">
+      <h2>Deal deadlines</h2>
+      {% for it in deadlines %}
+        <div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('deal_detail', did=it.did) }}"><strong>{{ it.title }}</strong></a><br>
+          <span class="{{ 'neg' if it.due_date < today.isoformat() else 'muted' }}">{{ it.due_date|datefmt('%a %b %-d') }}</span> · {{ it.address or it.deal_title or 'deal' }}</div>
+      {% else %}<div class="empty">Nothing due in the next 7 days.</div>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

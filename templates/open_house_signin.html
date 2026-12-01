@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · {{ oh.address }}</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="capture-body">
+  <div class="capture">
+    {% if not outreach_allowed %}<div class="banner warn">Preview only: the public sees "coming soon" until your license is active.</div>{% endif %}
+    <div class="card">
+      <h1>Welcome!</h1>
+      <p class="agent">Thanks for visiting <strong>{{ oh.address }}</strong>. Please sign in.</p>
+      {% with msgs = get_flashed_messages(with_categories=true) %}
+        {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+      {% endwith %}
+      <form method="post">
+        <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="fields">
+          <div class="field"><label>First name</label><input type="text" name="first_name" required value="{{ form.get('first_name','') }}"></div>
+          <div class="field"><label>Last name</label><input type="text" name="last_name" value="{{ form.get('last_name','') }}"></div>
+        </div>
+        <div class="fields">
+          <div class="field"><label>Email</label><input type="email" name="email" value="{{ form.get('email','') }}"></div>
+          <div class="field"><label>Mobile phone</label><input type="tel" name="phone" value="{{ form.get('phone','') }}"></div>
+        </div>
+        <div class="field"><label>Are you…</label>
+          <select name="looking" id="looking" onchange="document.getElementById('own').style.display=(this.value=='selling'||this.value=='both')?'block':'none'">
+            <option value="buying">Looking to buy</option>
+            <option value="selling">Thinking about selling</option>
+            <option value="both">Buying and selling</option>
+            <option value="renting">Looking to rent</option>
+            <option value="investing">An investor</option>
+            <option value="neighbor">Just a neighbor / curious</option>
+          </select></div>
+        <div class="field" id="own" style="display:none"><label>Your current home's address</label><input type="text" name="own_address"></div>
+        <div class="field"><label>When are you hoping to move?</label>
+          <select name="timeframe_months"><option value="">Just looking</option><option value="3">Within 3 months</option><option value="6">3–6 months</option><option value="12">6–12 months</option><option value="24">More than a year</option></select></div>
+        <div class="field"><label>Are you working with a real estate agent?</label>
+          <select name="has_agent"><option value="no">No</option><option value="yes">Yes</option></select></div>
+        <label class="check field consent"><input type="checkbox" name="sms_consent" value="1"> <span>{{ consent_text }}</span></label>
+        <button class="btn primary" style="width:100%;justify-content:center;padding:11px">Sign in</button>
+      </form>
+    </div>
+    <p class="consent" style="text-align:center;margin-top:14px">{{ s.agent_name }}{% if s.brokerage %} · {{ s.brokerage }}{% endif %}<br>Equal Housing Opportunity</p>
+  </div>
+</body>
+</html>

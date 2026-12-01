@@ -1,0 +1,15 @@
+# Your private data and keys: never upload these
+data/
+*.db
+*.db-journal
+.env
+.env.*
+.vercel/
+
+# Python / editor clutter
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

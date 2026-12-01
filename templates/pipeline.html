@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Pipeline · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Pipeline</h1><div class="muted">Open pipeline: <strong>{{ open_value|usd }}</strong> estimated to you (after split and fees)</div></div>
+  <div class="btn-row">
+    <a class="btn" href="{{ url_for('pipeline', closed=0 if show_closed else 1) }}">{{ 'Hide' if show_closed else 'Show' }} closed &amp; lost</a>
+    <a class="btn primary" href="{{ url_for('deal_new') }}">+ New deal</a>
+  </div>
+</div>
+<div class="board">
+  {% for k, label in STAGES if show_closed or k not in ['closed','lost'] %}
+  <div class="col">
+    <div class="col-head"><strong>{{ label }}</strong> <span class="muted small">{{ cols[k]|length }} · {{ totals[k]|usd }}</span></div>
+    {% for d in cols[k] %}
+    <a class="deal-card" href="{{ url_for('deal_detail', did=d.id) }}">
+      <div><strong>{{ d.title or d.address or 'Untitled deal' }}</strong></div>
+      <div class="small muted">{{ SIDE_LABELS.get(d.side, d.side) }}{% if d.first_name %} · {{ d.first_name }} {{ d.last_name }}{% endif %}</div>
+      <div class="small">{% if d.price %}{{ d.price|usd }} · {% endif %}{{ d.c.net|usd }} to you</div>
+      {% if d.next_item and d.stage not in ["closed", "lost"] %}<div class="small {{ 'neg' if d.next_item.due_date < today else '' }}">Next: {{ d.next_item.title }} ({{ d.next_item.due_date|datefmt('%b %-d') }})</div>{% endif %}
+    </a>
+    {% else %}<div class="small muted" style="padding:8px">None</div>{% endfor %}
+  </div>
+  {% endfor %}
+</div>
+<p class="small muted" style="margin-top:12px">Your broker's transaction system is still the official file for contracts and escrow. Each deal here can link to it.</p>
+{% endblock %}
