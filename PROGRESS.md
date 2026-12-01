@@ -18,8 +18,8 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 
 ## Exact next step
 
-1. Owner runs `push-phase-branch.bat` on the PC (this session couldn't push to GitHub: the Claude GitHub app
-   isn't installed for the repo) → Vercel builds a preview for `phase-1-security`.
+1. Branch `phase-1-security` is pushed (Claude GitHub app now installed, so sessions can push branches directly).
+   Preview: https://re-lead-dszw3h2yb-lootlens.vercel.app (verified: anonymous visitors get the login page).
 2. Owner tests the preview with TESTING.md → "Upgrade phase 1".
 3. On approval: merge `phase-1-security` into `main` (fast-forward; main hasn't moved since 3f2034f).
 4. Then start phase 2 on branch `phase-2-ui-crm`.
@@ -85,7 +85,6 @@ Changes (new files: `permissions.py`, `security.py`, `audit.py`, `migrations.py`
 
 ## Open questions for the owner
 
-- Install the Claude GitHub app on the repo so future sessions can push branches directly (free)?
 - Turn on Neon preview branching so previews get their own database copy (free tier; changes how preview data works)?
 - Repo is public: consider making it private (no secrets are in it, but the code and audit details are visible).
 
