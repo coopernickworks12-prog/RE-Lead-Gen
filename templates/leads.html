@@ -5,10 +5,11 @@
 <div class="page-head">
   <div><h1>Contacts</h1><div class="muted">{{ leads|length }} shown</div></div>
   <div class="btn-row">
-    <a class="btn" href="{{ url_for('export_csv') }}">Export CSV</a>
-    <a class="btn" href="{{ url_for('import_leads') }}">Import CSV</a>
-    <a class="btn" href="{{ url_for('backup_zip') }}">Full backup</a>
-    <a class="btn primary" href="{{ url_for('lead_new') }}">+ Add contact</a>
+    {% if can('contacts.delete') %}<a class="btn" href="{{ url_for('duplicates') }}">Find duplicates</a>{% endif %}
+    {% if can('contacts.export') %}<a class="btn" href="{{ url_for('export_csv') }}">Export CSV</a>{% endif %}
+    {% if can('contacts.import') %}<a class="btn" href="{{ url_for('import_leads') }}">Import CSV</a>{% endif %}
+    {% if can('backups.download') %}<a class="btn" href="{{ url_for('backup_zip') }}">Full backup</a>{% endif %}
+    {% if can('contacts.create') %}<a class="btn primary" href="{{ url_for('lead_new') }}">+ Add contact</a>{% endif %}
   </div>
 </div>
 

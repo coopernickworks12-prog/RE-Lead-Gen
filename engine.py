@@ -106,11 +106,13 @@ def can_call(lead):
     return None
 
 
-def record_message(conn, lead_id, direction, channel, subject, body, status, error="", external_id=None):
+def record_message(conn, lead_id, direction, channel, subject, body, status, error="", external_id=None, actor=None):
+    if actor is None:
+        actor = "" if direction == "in" else core.actor_label()
     conn.execute(
-        "INSERT INTO messages(lead_id, direction, channel, subject, body, status, error, external_id, created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?)",
-        (lead_id, direction, channel, subject, body, status, error, external_id, iso(now_utc())),
+        "INSERT INTO messages(lead_id, direction, channel, subject, body, status, error, external_id, created_at, actor) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+        (lead_id, direction, channel, subject, body, status, error, external_id, iso(now_utc()), actor),
     )
 
 
@@ -144,6 +146,7 @@ def send_to_lead(conn, s, lead, channel, subject, body, enforce_limits=True, aut
     check applied. Returns (status, detail) where status is one of
     sent | dry_run | skipped | deferred | limit | failed | blocked | task."""
     dry = s.get("dry_run") == "1"
+    actor = "Automation" if automated else core.actor_label()
     lead = _with_open_house(conn, lead)
     if automated and lead.get("has_agent"):
         return "skipped", "they're working with another agent"
@@ -159,15 +162,15 @@ def send_to_lead(conn, s, lead, channel, subject, body, enforce_limits=True, aut
         subject = render(subject, lead, s)
         body = render(body, lead, s)
         if dry:
-            record_message(conn, lead["id"], "out", "email", subject, body + "\n" + channels.email_footer(s), "dry_run")
+            record_message(conn, lead["id"], "out", "email", subject, body + "\n" + channels.email_footer(s), "dry_run", actor=actor)
             _mark_contacted(conn, lead)
             return "dry_run", "previewed (dry-run mode)"
         try:
             mid = channels.send_email(s, lead["email"], subject, body)
         except Exception as e:  # noqa: BLE001
-            record_message(conn, lead["id"], "out", "email", subject, body, "failed", str(e))
+            record_message(conn, lead["id"], "out", "email", subject, body, "failed", str(e), actor=actor)
             return "failed", str(e)
-        record_message(conn, lead["id"], "out", "email", subject, body, "sent", external_id=mid)
+        record_message(conn, lead["id"], "out", "email", subject, body, "sent", external_id=mid, actor=actor)
         _mark_contacted(conn, lead)
         return "sent", "email sent"
 
@@ -191,15 +194,15 @@ def send_to_lead(conn, s, lead, channel, subject, body, enforce_limits=True, aut
         if first_text and "stop" not in body.lower():
             body += " Reply STOP to opt out."
         if dry:
-            record_message(conn, lead["id"], "out", "sms", "", body, "dry_run")
+            record_message(conn, lead["id"], "out", "sms", "", body, "dry_run", actor=actor)
             _mark_contacted(conn, lead)
             return "dry_run", "previewed (dry-run mode)"
         try:
             sid = channels.send_sms(s, lead["phone"], body)
         except Exception as e:  # noqa: BLE001
-            record_message(conn, lead["id"], "out", "sms", "", body, "failed", str(e))
+            record_message(conn, lead["id"], "out", "sms", "", body, "failed", str(e), actor=actor)
             return "failed", str(e)
-        record_message(conn, lead["id"], "out", "sms", "", body, "sent", external_id=sid)
+        record_message(conn, lead["id"], "out", "sms", "", body, "sent", external_id=sid, actor=actor)
         _mark_contacted(conn, lead)
         return "sent", "text sent"
 
@@ -456,6 +459,10 @@ def run_nurture(conn=None, force=False):
                         if status in ("sent", "dry_run"):
                             out["emails"] += 1
             out["deal_tasks"] = _deal_and_lease_reminders(conn, today)
+            try:  # scores depend on how recent replies/contact were, so refresh them daily
+                out["rescored"] = core.rescore_all(conn)
+            except Exception:  # noqa: BLE001
+                log.exception("daily rescore failed")
             db.set_settings(conn, {"last_nurture_date": today.isoformat()})
             conn.commit()
         finally:

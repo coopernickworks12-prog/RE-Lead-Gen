@@ -54,6 +54,16 @@ This is a safety net, not legal advice. Confirm with your broker.
 
 Follow-ups then run daily at about 10 a.m. Eastern (see `vercel.json`) and whenever you open the dashboard. Vercel's free Hobby plan is for non-commercial use, so switch to Pro ($20/month) when you start working with clients.
 
+## Workspace (upgrade phase 2)
+
+- **Sidebar menu** grouped into Workspace, Transactions, Business and System. It only lists pages your role can open. Collapse it with the « button; on a phone it slides out from the ☰ button. Press `/` to jump to search.
+- **Dashboard:** key numbers for a date range you pick (7 days to 12 months), each marked *actual* (counted from your records), *estimate* (projected from open deals' terms) or *calculated* (worked out from closed deals' terms; not money received). **Priority actions** lists what needs you now: replies waiting on you, hot leads gone quiet, overdue follow-ups, today's tasks (tick them off right there), appointments in the next 48 hours, failed messages, deal deadlines and overdue checklist items, leases ending soon, and unassigned new leads. Also today's schedule, weekly goals, and charts (new leads, appointments, sent vs. replies, closed deals, leads by source, pipeline conversion). The ⚙ button picks which sections you see; it's remembered per person.
+- **Contact page** is now a workspace: quick actions (call, email, text, note, log call, appointment, follow-up, task, start a deal, analyze, add property, tag, assign), lead intelligence with the score and *why*, contact info, consent and opt-out history, real estate relationships (deals, properties, analyses, rentals, open house), and one timeline of everything with filters and who did each thing.
+- **Lead pipeline** (Workspace → Lead pipeline): prospects from New lead to Closed won / Lost, as a board (drag cards) or a table. Filter by agent, source, temperature and type. Set next actions, add notes, assign. Shows conversion between stages. The owner can rename, reorder and add stages (Settings → Lead pipeline stages). This is separate from the **deal pipeline**, which tracks transactions. Replies, appointments, "not interested" and contracts move leads forward automatically.
+- **Search** across contacts, properties, deals (type `#12` for deal 12) and notes. Results only include records you can see.
+- **Duplicates** (Contacts → Find duplicates): likely matches (same email or phone) and possible ones (same name and address/city/ZIP). Review side by side and choose values; nothing merges automatically. Merging keeps all history, and any opt-out, Do Not Call or "working with another agent" flag from either record.
+- **Lead scoring** is explained on every contact and adjustable in Settings → Lead scoring weights. It uses intent, engagement, stated financing, relationship and activity, never protected characteristics or stand-ins for them, and it is not a credit judgment. Scores refresh daily.
+
 ## Security and access
 
 - **Login:** the online version always requires a login. "No login" mode exists only on your own computer, and even there only for the computer itself (not phones or other devices on your Wi-Fi).

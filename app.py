@@ -21,6 +21,7 @@ import channels
 import audit
 import compliance
 import core
+import crm_views
 import db
 import engine
 import scoring
@@ -33,6 +34,7 @@ import phase7_team
 import permissions
 import security
 import seed
+import ui
 import web
 from util import (MERGE_FIELD_NAMES, iso, local_day_start_utc, now_utc, parse_iso,
                   pretty_phone, render, tz_of)
@@ -424,11 +426,26 @@ def dashboard():
     backup_due = permissions.can("backups.download") and stats["total"] > 0 and (not last_backup or now - last_backup > dt.timedelta(days=7))
     hour = now.astimezone(tz).hour
     greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
+    # Phase 2: date range, key numbers, priority actions, schedule, charts, per-person widget choices
+    import crm
+    import dashboard as dash
+    rng = request.args.get("range") or crm.get_pref(c, "dashboard_range", "mtd")
+    r_start, r_end, rng, rng_label = dash.date_range(g.s, rng)
+    if request.args.get("range"):
+        crm.set_pref(c, "dashboard_range", rng)
+        commit()
+    widgets = dash.chosen_widgets(c)
     return render_template("dashboard.html", stats=stats, tasks=tasks, follow_ups=follow_ups, appts=appts,
                            new_contacts=new_contacts, replies=replies, hot=hot, goals=goals, by_type=by_type,
                            backup_due=backup_due, greeting=greeting, today=today, deadlines=deadlines,
                            pipeline_value=pipeline_value, pipeline_counts=pipeline_counts,
-                           in_window=compliance.in_contact_window(g.s))
+                           in_window=compliance.in_contact_window(g.s), widgets=widgets, all_widgets=dash.WIDGETS,
+                           ranges=dash.RANGES, rng=rng, rng_label=rng_label,
+                           kpis=dash.kpis(c, g.s, r_start, r_end) if "kpis" in widgets else [],
+                           actions=dash.priority_actions(c, g.s) if "priority" in widgets else [],
+                           schedule=dash.schedule(c, g.s) if "schedule" in widgets else [],
+                           charts=dash.charts(c, g.s, r_start, r_end) if "charts" in widgets else {},
+                           agents=dash.agent_activity(c, r_start, r_end) if "agents" in widgets else [])
 
 
 @app.post("/run")
@@ -650,12 +667,7 @@ def lead_detail(lead_id):
         abort(404)
     if not web.can_see_lead(lead):
         security.deny()
-    timeline = []
-    for m in g.db.execute("SELECT * FROM messages WHERE lead_id=?", (lead_id,)).fetchall():
-        timeline.append({"type": "msg", "at": m["created_at"], **dict(m)})
-    for a in g.db.execute("SELECT * FROM activities WHERE lead_id=?", (lead_id,)).fetchall():
-        timeline.append({"type": "act", "at": a["created_at"], **dict(a)})
-    timeline.sort(key=lambda x: (x["at"] or "", x["id"]), reverse=True)
+    timeline, cat_counts = _contact_timeline(lead_id, request.args.get("t", "all"))
     tasks = g.db.execute("SELECT * FROM tasks WHERE lead_id=? ORDER BY done, due_at", (lead_id,)).fetchall()
     appts = g.db.execute("SELECT * FROM appointments WHERE lead_id=? ORDER BY starts_at DESC", (lead_id,)).fetchall()
     seqs = g.db.execute("SELECT * FROM sequences WHERE active=1 AND lead_type=? ORDER BY name", (lead["lead_type"],)).fetchall()
@@ -680,12 +692,91 @@ def lead_detail(lead_id):
         + permissions.deal_scope("d")[0] + " ORDER BY d.created_at DESC",
         (lead_id, *permissions.deal_scope("d")[1])).fetchall()]
     assignee = g.db.execute("SELECT name FROM users WHERE id=?", (lead["assigned_to"],)).fetchone() if lead.get("assigned_to") else None
-    return render_template("lead_detail.html", lead=lead, timeline=timeline, tasks=tasks, appts=appts, seqs=seqs,
+    import crm
+    rel = _contact_relationships(lead)
+    consent_history = g.db.execute("SELECT kind, detail, created_at, actor FROM activities WHERE lead_id=? AND kind IN "
+                                   "('opt_out','opt_in','consent') ORDER BY created_at DESC", (lead_id,)).fetchall()
+    campaigns = g.db.execute("SELECT b.subject, r.status, r.sent_at, b.created_at FROM broadcast_recipients r "
+                             "JOIN broadcasts b ON b.id=r.broadcast_id WHERE r.lead_id=? ORDER BY b.id DESC LIMIT 20", (lead_id,)).fetchall()
+    engagement = {
+        "sent": g.db.execute("SELECT COUNT(*) FROM messages WHERE lead_id=? AND direction='out' AND status='sent'", (lead_id,)).fetchone()[0],
+        "replies": g.db.execute("SELECT COUNT(*) FROM messages WHERE lead_id=? AND direction='in'", (lead_id,)).fetchone()[0],
+        "calls": g.db.execute("SELECT COUNT(*) FROM activities WHERE lead_id=? AND kind='call'", (lead_id,)).fetchone()[0],
+        "appointments": len(appts),
+    }
+    return render_template("lead_detail.html", lead=lead, timeline=timeline, cat_counts=cat_counts,
+                           timeline_filter=request.args.get("t", "all"), rel=rel, TIMELINE_CATEGORIES=TIMELINE_CATEGORIES,
+                           now_iso=iso(now_utc()), consent_history=consent_history,
+                           campaigns=campaigns, engagement=engagement, stages=crm.stages(g.db),
+                           stage_label=crm.stage_map(g.db).get(lead.get("pipeline_stage") or "new_lead", {}).get("label", ""),
+                           tasks=tasks, appts=appts, seqs=seqs,
                            deals=deals, assignee=assignee["name"] if assignee else None,
                            seq=seq, steps=steps, checks=checks, consent_text=core.consent_text(g.s),
                            attempts=len(attempts), max_attempts=compliance.FL_MAX_ATTEMPTS_24H,
                            in_window=compliance.in_contact_window(g.s), window=compliance.window_hours(g.s),
                            open_house=open_house, today=local_today().isoformat())
+
+
+TIMELINE_CATEGORIES = [("all", "All"), ("email", "Email"), ("sms", "Texts"), ("call", "Calls"), ("note", "Notes"),
+                       ("appointment", "Appointments"), ("task", "Tasks"), ("deal", "Deals & pipeline"), ("system", "System")]
+_ACT_CATEGORY = {"call": "call", "note": "note", "appointment": "appointment", "task": "task", "deal": "deal",
+                 "stage": "deal", "analysis": "deal", "lease": "deal", "application": "deal"}
+
+
+def _contact_timeline(lead_id, only="all"):
+    """Every email, text, call, note, appointment, task and milestone for one contact, newest first,
+    with who did it."""
+    items = []
+    for m in g.db.execute("SELECT * FROM messages WHERE lead_id=?", (lead_id,)).fetchall():
+        m = dict(m)
+        items.append({"type": "msg", "cat": m["channel"] if m["channel"] in ("email", "sms") else "system", "at": m["created_at"],
+                      "who": m.get("actor") or ("" if m["direction"] == "in" else "not recorded"), **m})
+    for a in g.db.execute("SELECT * FROM activities WHERE lead_id=?", (lead_id,)).fetchall():
+        a = dict(a)
+        items.append({"type": "act", "cat": _ACT_CATEGORY.get(a["kind"], "system"), "at": a["created_at"],
+                      "who": a.get("actor") or "not recorded", **a})
+    for t in g.db.execute("SELECT * FROM tasks WHERE lead_id=?", (lead_id,)).fetchall():
+        t = dict(t)
+        items.append({"type": "task", "cat": "task", "at": t["created_at"], "who": "", **t})
+    counts = {}
+    for it in items:
+        counts[it["cat"]] = counts.get(it["cat"], 0) + 1
+    counts["all"] = len(items)
+    if only != "all":
+        items = [it for it in items if it["cat"] == only]
+    items.sort(key=lambda x: (x["at"] or "", x.get("id") or 0), reverse=True)
+    return items, counts
+
+
+def _contact_relationships(lead):
+    """Properties, rentals, analyses and past transactions connected to a contact (only what this person may see)."""
+    lid = lead["id"]
+    out = {"properties": [], "leases": [], "applications": [], "purchases": [], "sales": []}
+    if permissions.can("properties.view"):
+        ps, pp = permissions.property_scope("p")
+        props = {r["id"]: dict(r, why="Landlord / owner") for r in g.db.execute(
+            f"SELECT p.* FROM properties p WHERE p.landlord_lead_id=? {ps}", (lid, *pp)).fetchall()}
+        if (lead.get("address") or "").strip():
+            pid = core.find_property(g.db, lead["address"], lead.get("zip") or "")
+            if pid and pid not in props and permissions.can_see_property(g.db, pid):
+                props[pid] = dict(core.get_property(g.db, pid), why="Their address")
+        for r in g.db.execute(f"SELECT p.* FROM properties p WHERE p.id IN (SELECT property_id FROM deals WHERE lead_id=?) {ps}",
+                              (lid, *pp)).fetchall():
+            props.setdefault(r["id"], dict(r, why="On a deal"))
+        out["properties"] = list(props.values())
+    if permissions.can("rentals.view"):
+        out["leases"] = [dict(r) for r in g.db.execute(
+            "SELECT s.*, p.address FROM leases s LEFT JOIN properties p ON p.id=s.property_id "
+            "WHERE s.tenant_lead_id=? OR s.landlord_lead_id=? ORDER BY s.start_date DESC", (lid, lid)).fetchall()]
+        out["applications"] = [dict(r) for r in g.db.execute(
+            "SELECT a.*, p.address FROM applications a LEFT JOIN properties p ON p.id=a.property_id WHERE a.lead_id=? "
+            "ORDER BY a.created_at DESC", (lid,)).fetchall()]
+    if permissions.can("deals.view"):
+        dsc, dsp = permissions.deal_scope("d")
+        for r in g.db.execute(f"SELECT d.*, p.address FROM deals d LEFT JOIN properties p ON p.id=d.property_id "
+                              f"WHERE d.lead_id=? AND d.status='closed' {dsc} ORDER BY d.closed_at DESC", (lid, *dsp)).fetchall():
+            (out["purchases"] if r["side"] in ("buyer", "tenant") else out["sales"]).append(dict(r))
+    return out
 
 
 @app.route("/leads/<int:lead_id>/edit", methods=["GET", "POST"])
@@ -785,6 +876,9 @@ def lead_action(lead_id):
             core.stop_sequence(g.db, lead_id, "Automated follow-up stopped: working with another agent")
         elif lead["status"] == "new":
             core.set_status(g.db, lead_id, "contacting")
+        if outcome.startswith("Talked"):
+            import crm
+            crm.advance_to(g.db, lead_id, "contacted", "talked on the phone")
     elif a == "enroll":
         seq_id = request.form.get("sequence_id")
         res = core.enroll(g.db, g.s, lead_id, int(seq_id) if seq_id and seq_id.isdigit() else None)
@@ -1376,8 +1470,7 @@ def settings():
             audit.log("secrets.rotated", detail=f"{n} stored passwords re-encrypted")
             flash(f"Re-encrypted {n} stored password(s) with the current SECRET_KEY.", "ok")
         elif a == "rescore":
-            for r in g.db.execute("SELECT id FROM leads").fetchall():
-                core.rescore(g.db, r["id"])
+            core.rescore_all(g.db)
             commit()
             flash("All contacts rescored.", "ok")
         return redirect(url_for("settings"))
@@ -1621,6 +1714,8 @@ phase5_marketing.init(app)
 phase6_rentals.init(app)
 phase7_team.init(app)
 audit.init(app)
+crm_views.init(app)
+ui.init(app)
 
 
 @app.errorhandler(403)

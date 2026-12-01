@@ -92,11 +92,69 @@ def _m004_protect_stored_secrets(conn):
             conn.execute("UPDATE settings SET value=? WHERE key=?", (db.encrypt_secret(r["value"]), key))
 
 
+LEAD_STAGES = [  # key, label, kind. Keys never change; owners can rename, reorder and add stages.
+    ("new_lead", "New lead", "open"),
+    ("contact_attempted", "Contact attempted", "open"),
+    ("contacted", "Contacted", "open"),
+    ("engaged", "Engaged", "open"),
+    ("qualified", "Qualified", "open"),
+    ("appointment_scheduled", "Appointment scheduled", "open"),
+    ("active_client", "Active client", "open"),
+    ("under_contract", "Under contract", "open"),
+    ("closed_won", "Closed won", "won"),
+    ("lost", "Lost / not interested", "lost"),
+]
+# Where existing contacts start, based on their outreach status.
+STATUS_TO_STAGE = {"contacting": "contact_attempted", "replied": "engaged", "hot": "qualified",
+                   "appointment": "appointment_scheduled", "client": "active_client", "closed": "closed_won",
+                   "dead": "lost"}
+
+
+def _m005_crm(conn):
+    """Phase 2: lead pipeline (separate from deals), per-user dashboard choices,
+    and 'not a duplicate' decisions."""
+    pk = "SERIAL PRIMARY KEY" if conn.pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS lead_stages (
+        id {pk}, key TEXT NOT NULL, label TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL DEFAULT 'open', active INTEGER NOT NULL DEFAULT 1)""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_lead_stages_key ON lead_stages(key)")
+    for i, (key, label, kind) in enumerate(LEAD_STAGES):
+        conn.execute("INSERT INTO lead_stages(key, label, sort, kind, active) VALUES(?,?,?,?,1) "
+                     "ON CONFLICT(key) DO NOTHING", (key, label, i * 10, kind))
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS lead_stage_history (
+        id {pk}, lead_id INTEGER REFERENCES leads(id) ON DELETE CASCADE, from_stage TEXT, to_stage TEXT NOT NULL,
+        user_id INTEGER, created_at TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_stage_hist_lead ON lead_stage_history(lead_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_stage_hist_created ON lead_stage_history(created_at)")
+    db.ensure_columns(conn, "leads", {"pipeline_stage": "TEXT DEFAULT 'new_lead'", "pipeline_furthest": "INTEGER DEFAULT 0",
+                                      "next_action_note": "TEXT DEFAULT ''"})
+    conn.execute("UPDATE leads SET pipeline_stage='new_lead' WHERE pipeline_stage IS NULL OR pipeline_stage=''")
+    for status, stage in STATUS_TO_STAGE.items():  # only touches contacts still at the starting stage
+        conn.execute("UPDATE leads SET pipeline_stage=? WHERE pipeline_stage='new_lead' AND status=?", (stage, status))
+    conn.execute("UPDATE leads SET pipeline_stage='under_contract' WHERE pipeline_stage NOT IN ('closed_won','lost') "
+                 "AND id IN (SELECT lead_id FROM deals WHERE stage='under_contract' AND status='open' AND lead_id IS NOT NULL)")
+    conn.execute("UPDATE leads SET pipeline_furthest=(SELECT s.sort FROM lead_stages s WHERE s.key=leads.pipeline_stage) "
+                 "WHERE (pipeline_furthest IS NULL OR pipeline_furthest=0) AND pipeline_stage<>'lost'")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_leads_stage ON leads(pipeline_stage)")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS user_prefs (
+        id {pk}, owner_key TEXT NOT NULL, key TEXT NOT NULL, value TEXT DEFAULT '')""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_user_prefs ON user_prefs(owner_key, key)")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS duplicate_dismissals (
+        id {pk}, a_id INTEGER NOT NULL, b_id INTEGER NOT NULL, user_id INTEGER, created_at TEXT)""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_dup_dismiss ON duplicate_dismissals(a_id, b_id)")
+    # who did it (a team member's name, "Owner", "Automation" or "Website form"), for the contact timeline
+    db.ensure_columns(conn, "activities", {"actor": "TEXT DEFAULT ''"})
+    db.ensure_columns(conn, "messages", {"actor": "TEXT DEFAULT ''"})
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_leads_last_name ON leads(last_name)")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_messages_created ON messages(created_at)")
+
+
 MIGRATIONS = [
     (1, "baseline schema", _m001_baseline),
     (2, "audit log, rate limits, per-account login limits", _m002_security_tables),
     (3, "record ownership columns and indexes", _m003_ownership_columns),
     (4, "hash plain login password, encrypt stored secrets", _m004_protect_stored_secrets),
+    (5, "lead pipeline, dashboard preferences, duplicate decisions", _m005_crm),
 ]
 LATEST = MIGRATIONS[-1][0]
 

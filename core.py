@@ -125,10 +125,31 @@ def _current_user_id():
     return None
 
 
+# Timeline entries written by the follow-up engine rather than a person.
+AUTOMATION_KINDS = {"sequence", "error", "nurture", "checkin", "reply"}
+
+
+def actor_label():
+    """Who is acting right now, in words, for the timeline."""
+    try:
+        from flask import g, has_request_context
+        if not has_request_context():
+            return "Automation"
+        u = getattr(g, "user", None)
+        if u:
+            return u.get("name") or u.get("email") or f"User {u['id']}"
+        if getattr(g, "owner_session", False):
+            return "Owner"
+        return "Website form"
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def log(conn, lead_id, kind, detail=""):
+    actor = "Automation" if kind in AUTOMATION_KINDS else actor_label()
     conn.execute(
-        "INSERT INTO activities(lead_id, kind, detail, created_at, user_id) VALUES(?,?,?,?,?)",
-        (lead_id, kind, detail, iso(now_utc()), _current_user_id()),
+        "INSERT INTO activities(lead_id, kind, detail, created_at, user_id, actor) VALUES(?,?,?,?,?,?)",
+        (lead_id, kind, detail, iso(now_utc()), _current_user_id(), actor),
     )
 
 
@@ -232,7 +253,23 @@ def find_duplicate(conn, d):
 def rescore(conn, lead_id):
     lead = get_lead(conn, lead_id)
     if lead:
-        conn.execute("UPDATE leads SET score=? WHERE id=?", (scoring.compute(lead), lead_id))
+        score, _ = scoring.explain(lead, scoring.facts_for(conn, [lead_id]).get(lead_id), scoring.load_weights(conn))
+        conn.execute("UPDATE leads SET score=? WHERE id=?", (score, lead_id))
+
+
+def rescore_all(conn):
+    """Recalculate every score with a handful of queries (recency changes daily)."""
+    weights = scoring.load_weights(conn)
+    facts = scoring.facts_for(conn)
+    n = 0
+    for lead in conn.execute("SELECT * FROM leads").fetchall():
+        lead = dict(lead)
+        score, _ = scoring.explain(lead, facts.get(lead["id"]), weights)
+        if score != lead["score"]:
+            conn.execute("UPDATE leads SET score=? WHERE id=?", (score, lead["id"]))
+            n += 1
+    conn.commit()
+    return n
 
 
 def update_lead(conn, lead_id, d):
@@ -333,6 +370,8 @@ def set_status(conn, lead_id, status, note=""):
     if status in STOP_STATUSES and lead["next_action_at"]:
         conn.execute("UPDATE leads SET next_action_at=NULL WHERE id=?", (lead_id,))
         log(conn, lead_id, "sequence", "Automated follow-up paused because status changed")
+    import crm
+    crm.advance_for_status(conn, lead_id, status)
     rescore(conn, lead_id)
 
 

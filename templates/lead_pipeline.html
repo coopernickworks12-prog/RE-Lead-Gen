@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_macros.html" import temp_pill, type_pill, lead_name %}
+{% block title %}Lead pipeline · Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Lead pipeline</h1><div class="muted">Prospects from first contact to closed. Separate from the deal pipeline, which tracks transactions.</div></div>
+  <div class="btn-row">
+    <div class="seg">{% set qs = dict(f) %}
+      <a class="{{ 'on' if view == 'board' }}" href="{{ url_for('lead_pipeline', **dict(qs, view='board')) }}">Board</a>
+      <a class="{{ 'on' if view == 'table' }}" href="{{ url_for('lead_pipeline', **dict(qs, view='table')) }}">Table</a></div>
+    {% if can('settings.manage') %}<a class="btn" href="{{ url_for('lead_stages') }}">Edit stages</a>{% endif %}
+  </div>
+</div>
+<form class="filters" method="get">
+  <input type="hidden" name="view" value="{{ view }}">
+  <input type="search" name="q" value="{{ f.get('q', '') }}" placeholder="Search name, email, address">
+  {% if team_users and can('contacts.assign') %}<select name="agent"><option value="">Any agent</option><option value="none" {{ 'selected' if f.get('agent') == 'none' }}>Unassigned</option>
+    {% for u in team_users %}<option value="{{ u.id }}" {{ 'selected' if f.get('agent') == u.id|string }}>{{ u.name }}</option>{% endfor %}</select>{% endif %}
+  <select name="source"><option value="">Any source</option>{% for k, v, _ in SOURCES %}<option value="{{ k }}" {{ 'selected' if f.get('source') == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="temp"><option value="">Any temperature</option>{% for t in ['hot', 'warm', 'cold'] %}<option value="{{ t }}" {{ 'selected' if f.get('temp') == t }}>{{ t|capitalize }}</option>{% endfor %}</select>
+  <select name="type"><option value="">Any type</option>{% for k, v in TYPES %}<option value="{{ k }}" {{ 'selected' if f.get('type') == k }}>{{ v }}</option>{% endfor %}</select>
+  <label class="check" style="margin:0"><input type="checkbox" name="show_closed" value="1" {{ 'checked' if f.get('show_closed') }}> Include old won/lost</label>
+  <button class="btn sm">Filter</button>{% if f.get('q') or f.get('agent') or f.get('source') or f.get('temp') or f.get('type') %}<a class="btn sm ghost" href="{{ url_for('lead_pipeline', view=view) }}">Clear</a>{% endif %}
+</form>
+
+{% if view == 'board' %}
+<div class="kanban" id="kanban">
+  {% for st in stages %}
+  <div class="col" data-stage="{{ st.key }}">
+    <div class="col-head"><span>{{ st.label }}</span><span class="pill">{{ cols.get(st.key, [])|length }}</span></div>
+    {% for l in cols.get(st.key, []) %}
+    <div class="lead-card" draggable="{{ 'true' if can('contacts.edit') else 'false' }}" data-lead="{{ l.id }}">
+      <div class="top"><a href="{{ url_for('lead_detail', lead_id=l.id) }}">{{ lead_name(l) }}</a>{{ temp_pill(l.score) }}</div>
+      <div class="meta">{{ TYPE_LABELS.get(l.lead_type, l.lead_type) }} · {{ SOURCE_LABELS.get(l.source, l.source) }}{% if l.agent_name %} · {{ l.agent_name }}{% endif %}</div>
+      {% if l.next_follow_up %}<div class="meta {{ 'neg' if l.next_follow_up < today }}">Next: {{ l.next_follow_up|datefmt('%b %-d') }}{% if l.next_action_note %} · {{ l.next_action_note }}{% endif %}</div>{% endif %}
+      {% if can('contacts.edit') %}
+      <form method="post" action="{{ url_for('lead_pipeline_move') }}" class="no-js-move">{{ csrf_field() }}<input type="hidden" name="lead_id" value="{{ l.id }}">
+        <select name="stage" onchange="this.form.submit()" aria-label="Move to stage">{% for s2 in stages %}<option value="{{ s2.key }}" {{ 'selected' if s2.key == st.key }}>{{ s2.label }}</option>{% endfor %}</select></form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+<p class="help">Drag a card to another column, or use its menu. Moves are recorded on the contact's timeline.</p>
+{% else %}
+<div class="card flush">
+  <table>
+    <thead><tr><th>Contact</th><th>Stage</th><th>Score</th><th>Agent</th><th>Next action</th><th></th></tr></thead>
+    <tbody>
+    {% for l in rows %}
+      <tr>
+        <td><a href="{{ url_for('lead_detail', lead_id=l.id) }}"><strong>{{ lead_name(l) }}</strong></a><div class="small muted">{{ type_pill(l.lead_type) }} {{ SOURCE_LABELS.get(l.source, l.source) }}</div></td>
+        <td>{% if can('contacts.edit') %}<form method="post" action="{{ url_for('lead_pipeline_move') }}">{{ csrf_field() }}<input type="hidden" name="lead_id" value="{{ l.id }}">
+          <select name="stage" onchange="this.form.submit()" style="width:auto">{% for s2 in stages %}<option value="{{ s2.key }}" {{ 'selected' if s2.key == l.pipeline_stage }}>{{ s2.label }}</option>{% endfor %}</select></form>
+          {% else %}{{ stage_labels.get(l.pipeline_stage, l.pipeline_stage) }}{% endif %}</td>
+        <td>{{ temp_pill(l.score) }}</td>
+        <td class="small">{% if can('contacts.assign') %}<form method="post" action="{{ url_for('lead_pipeline_quick') }}">{{ csrf_field() }}<input type="hidden" name="action" value="assign"><input type="hidden" name="lead_id" value="{{ l.id }}">
+          <select name="assigned_to" onchange="this.form.submit()" style="width:auto"><option value="">Owner</option>{% for u in team_users %}<option value="{{ u.id }}" {{ 'selected' if l.assigned_to == u.id }}>{{ u.name }}</option>{% endfor %}</select></form>
+          {% else %}{{ l.agent_name or 'Owner' }}{% endif %}</td>
+        <td class="small">{% if l.next_follow_up %}<span class="{{ 'neg' if l.next_follow_up < today }}">{{ l.next_follow_up|datefmt('%b %-d') }}</span> {{ l.next_action_note }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="nowrap">
+          <details class="pop inline-details"><summary class="btn sm">Note / next step</summary>
+            <div class="panel">
+              <form method="post" action="{{ url_for('lead_pipeline_quick') }}">{{ csrf_field() }}<input type="hidden" name="action" value="note"><input type="hidden" name="lead_id" value="{{ l.id }}">
+                <div class="field"><label>Add a note</label><textarea name="note" style="min-height:60px"></textarea></div><button class="btn sm">Save note</button></form>
+              <hr>
+              <form method="post" action="{{ url_for('lead_pipeline_quick') }}">{{ csrf_field() }}<input type="hidden" name="action" value="next"><input type="hidden" name="lead_id" value="{{ l.id }}">
+                <div class="field"><label>Next action date</label><input type="date" name="date" value="{{ l.next_follow_up or '' }}"></div>
+                <div class="field"><label>What</label><input type="text" name="what" value="{{ l.next_action_note or '' }}" placeholder="e.g. Call about the showing"></div>
+                <label class="check"><input type="checkbox" name="task" value="1" checked> Also create a task</label>
+                <button class="btn sm">Save</button></form>
+            </div></details>
+        </td>
+      </tr>
+    {% else %}<tr><td colspan="6" class="empty" style="padding:16px">No leads match.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card" style="margin-top:16px">
+  <div class="card-head"><h2>Conversion between stages</h2><span class="small muted">all time · leads you can see</span></div>
+  <div class="hbars funnel">{% set fmax = conv[0].reached if conv and conv[0].reached else 1 %}
+    {% for c in conv %}<div class="hbar"><span class="lbl">{{ c.label }}</span><span class="track"><span style="width:{{ (100 * c.reached / fmax)|round|int }}%"></span></span>
+      <span class="num small">{{ c.reached }}{% if c.rate is not none %} · {{ c.rate|round|int }}%{% endif %}</span></div>{% endfor %}</div>
+  <p class="help">"Reached" counts every lead that ever got to a stage, even if it later moved on or was lost.</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // drag and drop between columns; the select menu on each card works without it
+  (function () {
+    var board = document.getElementById('kanban'); if (!board) return;
+    var token = (document.querySelector('input[name=csrf_token]') || {}).value, dragging = null;
+    board.addEventListener('dragstart', function (e) { var c = e.target.closest('.lead-card'); if (!c) return; dragging = c; e.dataTransfer.effectAllowed = 'move'; });
+    board.querySelectorAll('.col').forEach(function (col) {
+      col.addEventListener('dragover', function (e) { if (dragging) { e.preventDefault(); col.classList.add('drop'); } });
+      col.addEventListener('dragleave', function () { col.classList.remove('drop'); });
+      col.addEventListener('drop', function (e) {
+        e.preventDefault(); col.classList.remove('drop'); if (!dragging) return;
+        var card = dragging; dragging = null;
+        var body = new URLSearchParams({lead_id: card.dataset.lead, stage: col.dataset.stage, csrf_token: token});
+        fetch('{{ url_for("lead_pipeline_move") }}', {method: 'POST', body: body, headers: {'X-Requested-With': 'fetch', 'X-CSRF-Token': token}, credentials: 'same-origin'})
+          .then(function (r) { if (!r.ok) throw new Error(); col.appendChild(card); var sel = card.querySelector('select'); if (sel) sel.value = col.dataset.stage;
+            board.querySelectorAll('.col').forEach(function (c2) { c2.querySelector('.col-head .pill').textContent = c2.querySelectorAll('.lead-card').length; }); })
+          .catch(function () { alert('That move did not save. Reload the page and try again.'); });
+      });
+    });
+  })();
+</script>
+{% endblock %}

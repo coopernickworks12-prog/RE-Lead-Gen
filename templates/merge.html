@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import lead_name %}
+{% block title %}Merge contacts · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Review and merge</h1><div class="muted">Pick which value to keep where the two records differ. Everything else is combined.</div></div>
+  <a class="btn" href="{{ url_for('duplicates') }}">Back</a></div>
+<form method="post">{{ csrf_field() }}<input type="hidden" name="a" value="{{ la.id }}"><input type="hidden" name="b" value="{{ lb.id }}">
+<div class="card flush" style="margin-bottom:16px">
+  <table class="compare">
+    <thead><tr><th style="width:170px">Field</th>
+      <th><label class="check" style="margin:0"><input type="radio" name="keep" value="{{ la.id }}" checked> Keep <a href="{{ url_for('lead_detail', lead_id=la.id) }}">#{{ la.id }} {{ lead_name(la) }}</a></label></th>
+      <th><label class="check" style="margin:0"><input type="radio" name="keep" value="{{ lb.id }}"> Keep <a href="{{ url_for('lead_detail', lead_id=lb.id) }}">#{{ lb.id }} {{ lead_name(lb) }}</a></label></th></tr></thead>
+    <tbody>
+    {% for f in fields %}
+      {% set va, vb = la[f], lb[f] %}
+      {% set differ = (va not in (none, '')) and (vb not in (none, '')) and va != vb %}
+      <tr>
+        <td class="small">{{ f.replace('_', ' ')|capitalize }}</td>
+        {% for x, v in ((la, va), (lb, vb)) %}
+        <td class="{{ 'diff' if differ }}">{% if differ %}<label class="check" style="margin:0"><input type="radio" name="pick_{{ f }}" value="{{ x.id }}" {{ 'checked' if loop.first }}> {{ v }}</label>
+          {% else %}<span class="{{ 'muted' if v in (none, '') }}">{{ v if v not in (none, '') else '—' }}</span>{% endif %}</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+      <tr><td class="small">History</td>
+        {% for c in (ca, cb) %}<td class="small">{{ c.messages }} messages · {{ c.activities }} timeline entries · {{ c.tasks }} tasks · {{ c.appointments }} appointments · {{ c.deals }} deals</td>{% endfor %}</tr>
+      <tr><td class="small">Consent and opt-outs</td>
+        {% for x in (la, lb) %}<td class="small">{% for k in keep_any if x[k] %}<span class="pill bad">{{ k.replace('_', ' ') }}</span> {% endfor %}{% if x.sms_consent %}<span class="pill ok">text consent</span>{% endif %}
+          {% if x.consent_text %}<div class="muted" style="margin-top:4px">{{ x.consent_text[:160] }}</div>{% endif %}</td>{% endfor %}</tr>
+    </tbody>
+  </table>
+</div>
+<div class="banner info">After merging: all messages, notes, tasks, appointments, deals and analyses move to the record you keep. Any opt-out, Do Not Call or "working with another agent" flag from either record stays on. Both consent records are kept. The other record is deleted, and the merge is written to the activity log.</div>
+<button class="btn primary" data-confirm="Merge these two contacts? This can't be undone.">Merge contacts</button>
+</form>
+{% endblock %}

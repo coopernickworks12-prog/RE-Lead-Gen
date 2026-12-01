@@ -147,6 +147,17 @@ ENDPOINT_PERMISSIONS = {
     "fair_housing_check": ("marketing.view", "marketing.view"),
     "market_update": ("marketing.view", "marketing.view"),  # sending re-checks broadcasts.send
     "flyer": "properties.view",
+    # Phase 2: CRM
+    "search": "dashboard.view",  # results are filtered per type
+    "lead_pipeline": "contacts.view",
+    "lead_pipeline_move": "contacts.edit",
+    "lead_pipeline_quick": "contacts.note",  # assigning re-checks contacts.assign
+    "lead_stages": ("settings.manage", "settings.manage"),
+    "duplicates": "contacts.delete",  # merging removes a record
+    "dismiss_duplicate": "contacts.delete",
+    "merge_contacts": ("contacts.delete", "contacts.delete"),
+    "score_settings": ("settings.manage", "settings.manage"),
+    "dashboard_widgets": "dashboard.view",
     # rentals
     "rentals": ("rentals.view", "rentals.edit"),
     "rental_detail": ("rentals.view", "rentals.edit"),

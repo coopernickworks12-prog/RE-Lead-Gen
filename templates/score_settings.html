@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Lead scoring · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Lead scoring</h1><div class="muted">Points for each signal. Scores run 0–100: 70+ is hot, 45–69 warm.</div></div>
+  <a class="btn" href="{{ url_for('settings') }}">Back to settings</a></div>
+<div class="grid g-side">
+  <form method="post" class="card flush">{{ csrf_field() }}
+    <table><thead><tr><th>Group</th><th>Signal</th><th style="width:100px">Points</th></tr></thead><tbody>
+      {% for k, grp, default, desc in factors %}<tr><td class="small muted">{{ grp }}</td><td>{{ desc }}{% if weights[k] != default %} <span class="small muted">(default {{ default }})</span>{% endif %}</td>
+        <td><input type="number" name="{{ k }}" value="{{ weights[k] }}" min="-50" max="50"></td></tr>{% endfor %}
+    </tbody></table>
+    <div class="btn-row" style="padding:12px 18px"><button class="btn primary">Save and rescore everyone</button>
+      <button class="btn" name="action" value="reset">Reset to defaults</button></div>
+  </form>
+  <div class="card">
+    <h2>How scores are used</h2>
+    <p class="small">A score shows how ready someone seems to be to talk business soon, so you know who to call first. Each contact's page lists exactly which signals added up to their score.</p>
+    <p class="small">Scores never use protected characteristics (race, color, religion, sex, disability, familial status, national origin, age) or stand-ins for them, such as neighborhood or language.</p>
+    <p class="small">A high score is not a judgment about credit, income or ability to buy or rent. Don't use it to decide who gets service, or to screen tenants.</p>
+  </div>
+</div>
+{% endblock %}

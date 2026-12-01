@@ -9,8 +9,8 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 
 | Upgrade phase | Branch | State |
 |---|---|---|
-| 1. Critical foundation (security) | `phase-1-security` | **Built and tested. Waiting for owner review on the preview link and approval to merge.** |
-| 2. UI and CRM | — | Not started (starts only after phase 1 is approved and merged) |
+| 1. Critical foundation (security) | `phase-1-security` | **Live** (merged into main 2026-12-01 after owner approval) |
+| 2. UI and CRM | `phase-2-ui-crm` | **Built and tested. Waiting for owner review on the preview link and approval to merge.** |
 | 3. BI and automation | — | Not started |
 | 4. Property and transaction intelligence | — | Not started |
 | 5. Investment portfolio | — | Not started |
@@ -18,11 +18,9 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 
 ## Exact next step
 
-1. Branch `phase-1-security` is pushed (Claude GitHub app now installed, so sessions can push branches directly).
-   Preview: https://re-lead-dszw3h2yb-lootlens.vercel.app (verified: anonymous visitors get the login page).
-2. Owner tests the preview with TESTING.md → "Upgrade phase 1".
-3. On approval: merge `phase-1-security` into `main` (fast-forward; main hasn't moved since 3f2034f).
-4. Then start phase 2 on branch `phase-2-ui-crm`.
+1. Owner tests the `phase-2-ui-crm` preview with TESTING.md → "Upgrade phase 2".
+2. On approval: merge `phase-2-ui-crm` into `main` (fast-forward from 6ec7b4d).
+3. Then start phase 3 (BI and automation) on branch `phase-3-automation`.
 
 ## Environment facts (checked 2026-12-01)
 
@@ -70,6 +68,34 @@ Changes (new files: `permissions.py`, `security.py`, `audit.py`, `migrations.py`
   4 hash plain owner password / encrypt plain secrets.
 - **Tests:** 142 pytest tests (SQLite + Postgres). Legacy-format DB built with the frozen pre-phase-1 `db.py`
   (`tests/fixtures/legacy_db_v0.py`) to prove data survives and old code still works after migrating.
+
+## Phase 2 — what was done
+
+New files: `crm.py` (lead pipeline logic, duplicates/merge, search, per-person prefs), `crm_views.py` (their pages),
+`dashboard.py` (KPIs, priority actions, schedule, charts), `ui.py` (permission-aware sidebar + inline SVG icons),
+templates `lead_pipeline.html`, `lead_stages.html`, `search.html`, `duplicates.html`, `merge.html`, `score_settings.html`.
+Rewritten: `static/style.css` (design system with tokens; old class names kept), `base.html` (sidebar shell),
+`dashboard.html`, `lead_detail.html`. Changed: `scoring.py` (v2 `explain()` + `facts_for()`, v1 `compute()` kept),
+`core.py` (`rescore` uses v2, `rescore_all`, `actor_label`, set_status advances pipeline), `engine.py` (message actor,
+daily rescore), `migrations.py` (migration 5).
+
+Migration 5 (additive): `lead_stages`, `lead_stage_history`, `user_prefs`, `duplicate_dismissals`;
+`leads.pipeline_stage` (default 'new_lead', backfilled from status), `leads.pipeline_furthest`, `leads.next_action_note`;
+`activities.actor`, `messages.actor` (who did it; older rows show "not recorded").
+
+Decisions:
+- Lead pipeline is separate from deals. Status → stage auto-advance is forward-only; Lost/Won stay put unless moved by hand.
+  Stage keys are fixed (automation depends on them); owners rename/reorder/add/hide (can't hide a stage with leads).
+- Conversion = leads whose furthest stage ≥ each stage ("ever reached"), so lost leads still count for stages they passed.
+- Merging needs contacts.delete (owner/admin). Opt-out/DNC/has_agent flags are OR-ed; consent texts concatenated;
+  automation enrollment is not carried over.
+- Dashboard money: "estimate" (open deals' terms), "calculated" (closed deals' terms), "actual" (records/incomes).
+  "Messages sent" = handed to provider, not delivered (Gmail gives no delivery reports).
+- Charts are plain HTML/CSS (no chart library, works with the strict CSP).
+- Investments section shows only a "later phase" note for the owner (no empty pages).
+
+Known limitations: no calendar view yet (phase 3), no saved searches, duplicate scan reads all contacts in memory
+(fine to a few thousand), timeline "who" only for entries made after phase 2.
 
 ## Decisions made
 

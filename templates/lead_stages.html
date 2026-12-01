@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Lead pipeline stages · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Lead pipeline stages</h1><div class="muted">Rename, reorder, add or hide stages. This only affects the lead pipeline; deal stages stay the same.</div></div>
+  <a class="btn" href="{{ url_for('lead_pipeline') }}">Back to pipeline</a></div>
+<div class="grid g-side">
+  <form method="post" class="card flush">{{ csrf_field() }}<input type="hidden" name="action" value="save">
+    <table><thead><tr><th>Name</th><th>Order</th><th>Type</th><th class="r">Leads</th><th>Shown</th></tr></thead><tbody>
+      {% for st in stages %}<tr>
+        <td><input type="text" name="label_{{ st.id }}" value="{{ st.label }}" maxlength="60"></td>
+        <td style="width:90px"><input type="number" name="sort_{{ st.id }}" value="{{ st.sort }}" min="0" max="9999"></td>
+        <td class="small muted">{{ {'open': 'In progress', 'won': 'Won', 'lost': 'Lost'}[st.kind] }}</td>
+        <td class="r num">{{ counts.get(st.key, 0) }}</td>
+        <td>{% if st.kind == 'open' and st.key != 'new_lead' %}<input type="checkbox" name="active_{{ st.id }}" value="1" {{ 'checked' if st.active }}>{% else %}<span class="small muted">always</span>{% endif %}</td>
+      </tr>{% endfor %}
+    </tbody></table>
+    <div style="padding:12px 18px"><button class="btn primary">Save stages</button></div>
+  </form>
+  <form method="post" class="card">{{ csrf_field() }}<input type="hidden" name="action" value="add">
+    <h2>Add a stage</h2>
+    <div class="field"><label>Name</label><input type="text" name="label" maxlength="60" placeholder="e.g. Nurture"></div>
+    <div class="field"><label>Place it after</label><select name="after">{% for st in stages if st.active %}<option value="{{ st.key }}">{{ st.label }}</option>{% endfor %}</select></div>
+    <button class="btn">Add</button>
+    <p class="help" style="margin-top:10px">Automatic moves (a reply moves a lead to Engaged, a booked appointment to Appointment scheduled, and so on) keep working whatever you name the stages.</p>
+  </form>
+</div>
+{% endblock %}

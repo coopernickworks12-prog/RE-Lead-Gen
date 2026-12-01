@@ -38,6 +38,7 @@ def fill_with_legacy_data(legacy):
                      (f"Person{i}", "Legacy", f"p{i}@example.com", f"+1941555{i:04d}", "seller", "manual", "new",
                       ",seller,", "2025-06-01T00:00:00Z", "2025-06-01T00:00:00Z"))
     lead1 = conn.execute("SELECT id FROM leads ORDER BY id").fetchone()[0]
+    conn.execute("UPDATE leads SET status='replied' WHERE id=?", (lead1 + 1,))
     conn.execute("INSERT INTO activities(lead_id, kind, detail, created_at) VALUES(?,?,?,?)",
                  (lead1, "note", "Met at open house", "2025-06-02T00:00:00Z"))
     conn.execute("INSERT INTO deals(lead_id, title, side, stage, status, price, assigned_to, created_at, updated_at) "
@@ -65,6 +66,9 @@ def check_migrated(conn):
     conn.execute("SELECT coordinator_id FROM deals").fetchall()
     conn.execute("SELECT created_by FROM analyses").fetchall()
     conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()
+    # phase 2: existing contacts land in the lead pipeline according to their status
+    stages = [r[0] for r in conn.execute("SELECT pipeline_stage FROM leads ORDER BY id").fetchall()]
+    assert stages[1] == "engaged" and stages[0] == "new_lead" and None not in stages
     raw = {r[0]: r[1] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
     assert raw["app_password"].startswith(("scrypt:", "pbkdf2:"))  # plain password was hashed
     assert raw["smtp_pass"].startswith("enc:")                       # plain secret was encrypted

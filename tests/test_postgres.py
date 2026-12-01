@@ -7,7 +7,10 @@ from tests.conftest import (audit_actions, login_owner, login_user, make_deal, m
 
 PAGES = ["/", "/leads", "/tasks", "/inbox", "/pipeline", "/analyzer", "/properties", "/rentals", "/marketing",
          "/marketing/market-update", "/sequences", "/open-houses", "/team", "/import", "/leads/new", "/deals/new",
-         "/analyzer/new", "/money", "/settings", "/audit", "/account/password"]
+         "/analyzer/new", "/money", "/settings", "/audit", "/account/password",
+         # phase 2
+         "/?range=ytd", "/lead-pipeline", "/lead-pipeline?view=table", "/search?q=pe", "/contacts/duplicates",
+         "/settings/scoring", "/lead-pipeline/stages", "/leads/1", "/leads/1?t=email"]
 
 
 def test_pages_for_every_role_on_postgres(pg_app):
@@ -53,3 +56,21 @@ def test_hosted_postgres_requires_login(pg_app):
     sql("INSERT INTO settings(key, value) VALUES('login_off','1') ON CONFLICT(key) DO UPDATE SET value='1'")
     r = pg_app.test_client().get("/leads")
     assert r.status_code == 302 and "/login" in r.headers["Location"]
+
+
+def test_phase2_on_postgres(pg_app):
+    import crm, db as dbm
+    from tests.conftest import post
+    c = pg_app.test_client()
+    login_owner(c)
+    a, b = make_lead(first_name="Pg", email="pg1@example.com", phone="9415550777"), make_lead(first_name="Pg2", email="pg2@example.com")
+    post(c, "/lead-pipeline/move", {"lead_id": str(a), "stage": "qualified"})
+    assert sql("SELECT pipeline_stage FROM leads WHERE id=?", (a,))[0]["pipeline_stage"] == "qualified"
+    sql("UPDATE leads SET phone='+19415550777' WHERE id=?", (b,))
+    conn = dbm.connect()
+    assert any(p["strength"] == "strong" for p in crm.duplicate_candidates(conn))
+    conn.close()
+    assert post(c, "/contacts/merge", {"a": str(a), "b": str(b), "keep": str(a)}).status_code == 302
+    assert sql("SELECT COUNT(*) AS n FROM leads WHERE id=?", (b,))[0]["n"] == 0
+    post(c, "/dashboard/widgets", {"w_kpis": "1"})
+    assert c.get("/").status_code == 200

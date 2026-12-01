@@ -306,6 +306,8 @@ def init(app):
                         core.log(g.db, d["lead_id"], "deal", f"Deal moved to {STAGE_LABELS[st]}")
                         if st == "under_contract":
                             core.set_status(g.db, d["lead_id"], "client", "under contract")
+                            import crm
+                            crm.advance_to(g.db, d["lead_id"], "under_contract", "deal under contract")
                         elif st == "closed":
                             lead = core.get_lead(g.db, d["lead_id"])
                             core.set_status(g.db, d["lead_id"], "closed", "deal closed")

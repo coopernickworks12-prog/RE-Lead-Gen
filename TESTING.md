@@ -4,7 +4,18 @@ Run these with **preview mode on** in Settings, so nothing is actually sent.
 
 ## Automated tests
 
-`pytest` runs about 140 checks: login rules, every role against every page, "change the number in the address bar" attempts on contacts, deals, tasks, appointments, analyses, properties and rentals, forged-form protection, public form limits, encrypted passwords, the activity log, and database upgrades from the old format on SQLite and Postgres. Set `TEST_DATABASE_URL` to include Postgres.
+`pytest` runs about 170 checks: login rules, every role against every page, "change the number in the address bar" attempts on contacts, deals, tasks, appointments, analyses, properties and rentals, forged-form protection, public form limits, encrypted passwords, the activity log, database upgrades from the old format on SQLite and Postgres, and the phase 2 dashboard, lead pipeline, search, duplicate merging (opt-outs kept) and scoring. Set `TEST_DATABASE_URL` to include Postgres.
+
+## Upgrade phase 2: interface and CRM (on the preview link)
+Remember: the preview uses your live database.
+1. The menu is now on the left. Click « to collapse it; on your phone, use ☰. Press `/` and search for a contact's last name.
+2. **Dashboard:** switch between 7 days, Month and Year; the "in range" numbers change. Find a number marked *estimate*. Click ⚙, untick a couple of sections, Save; they disappear. Reset.
+3. In **Priority actions**, click **Done** on a task.
+4. Open a contact. Use the quick actions: add a note, log a call, set a follow-up. They appear in the timeline with "by Owner". Click the timeline's **Notes** filter. Open **Why this score**.
+5. **Lead pipeline:** drag a card to another column, reload, and check it stayed. Switch to **Table**, use **Note / next step** to set a next action with a task. Filter by source.
+6. Settings → **Lead pipeline stages:** rename a stage, Save, check the board. (Deal stages don't change.)
+7. Settings → **Lead scoring weights:** raise "Came from a referral", Save; referral contacts' scores go up. Then **Reset to defaults**.
+8. Contacts → **Find duplicates:** if any show up, open **Review**. Only merge two records you're sure are the same person; it can't be undone.
 
 ## Upgrade phase 1: security (on the preview link)
 Remember: the preview uses your live database.

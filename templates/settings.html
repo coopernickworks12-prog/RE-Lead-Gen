@@ -185,6 +185,8 @@
       <a class="btn sm" href="{{ url_for('backup_zip') }}">Download full backup</a>
       <a class="btn sm" href="{{ url_for('export_csv') }}">Export contacts (CSV)</a>
       <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="rescore"><button class="btn sm">Rescore all contacts</button></form>
+      <a class="btn sm" href="{{ url_for('score_settings') }}">Lead scoring weights</a>
+      <a class="btn sm" href="{{ url_for('lead_stages') }}">Lead pipeline stages</a>
     </div>
     {% if s.last_backup_at %}<p class="help">Last backup: {{ s.last_backup_at|local }}</p>{% endif %}
     <p class="help" style="margin-top:8px">{% if IS_POSTGRES %}Your data is stored in your private cloud database. Use <a href="{{ url_for('export_csv') }}">Export CSV</a> anytime for a spreadsheet copy.{% else %}Your data is stored in <code>data/outreach.db</code>. Back it up by copying that file.{% endif %}</p>

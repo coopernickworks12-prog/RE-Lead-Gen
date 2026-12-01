@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import type_pill, temp_pill, lead_name %}
+{% block title %}Search · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Search</h1><div class="muted">{% if q|length >= 2 %}{{ total }} result{{ 's' if total != 1 }} for “{{ q }}”{% else %}Type at least 2 characters.{% endif %} Only records you have access to are shown.</div></div></div>
+<form method="get" class="filters"><input type="search" name="q" value="{{ q }}" placeholder="Name, email, phone, address, deal number…" autofocus style="min-width:340px"><button class="btn">Search</button></form>
+<div class="grid g2">
+  {% if can('contacts.view') %}<div class="card"><h2>Contacts</h2>
+    {% for l in res.contacts %}<div style="padding:7px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('lead_detail', lead_id=l.id) }}"><strong>{{ lead_name(l) }}</strong></a> {{ type_pill(l.lead_type) }} {{ temp_pill(l.score) }}
+      <div class="small muted">{{ l.email }}{% if l.phone %} · {{ l.phone|phone }}{% endif %}{% if l.address %} · {{ l.address }}{% endif %}</div></div>
+    {% else %}<div class="empty">No contacts.</div>{% endfor %}</div>{% endif %}
+  {% if can('properties.view') %}<div class="card"><h2>Properties</h2>
+    {% for p in res.properties %}<div style="padding:7px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('property_detail', pid=p.id) }}"><strong>{{ p.address }}</strong></a>
+      <div class="small muted">{{ p.city }} {{ p.zip }}{% if p.mls_number %} · MLS {{ p.mls_number }}{% endif %}{% if p.for_rent %} · for rent{% endif %}</div></div>
+    {% else %}<div class="empty">No properties.</div>{% endfor %}</div>{% endif %}
+  {% if can('deals.view') %}<div class="card"><h2>Deals</h2>
+    {% for d in res.deals %}<div style="padding:7px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('deal_detail', did=d.id) }}"><strong>#{{ d.id }} {{ d.title or d.address or 'Deal' }}</strong></a>
+      <div class="small muted">{{ STAGE_LABELS.get(d.stage, d.stage) }} · {{ SIDE_LABELS.get(d.side, d.side) }}{% if d.first_name or d.last_name %} · {{ d.first_name }} {{ d.last_name }}{% endif %}</div></div>
+    {% else %}<div class="empty">No deals.</div>{% endfor %}</div>{% endif %}
+  {% if can('contacts.view') %}<div class="card"><h2>Notes and calls</h2>
+    {% for n in res.notes %}<div style="padding:7px 0;border-bottom:1px solid var(--line)"><a href="{{ url_for('lead_detail', lead_id=n.lead_id) }}"><strong>{{ lead_name(n) }}</strong></a> <span class="small muted">{{ n.created_at|local }}</span>
+      <div class="small">{{ n.detail[:200] }}</div></div>
+    {% else %}<div class="empty">No notes.</div>{% endfor %}</div>{% endif %}
+</div>
+{% endblock %}

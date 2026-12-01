@@ -7,39 +7,47 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header class="topbar">
-    <div class="inner">
-      <a class="logo" href="{{ url_for('dashboard') }}"><span class="mark">⌂</span> Hub</a>
-      {% set ep = request.endpoint or '' %}
-      <nav class="nav">
-        <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' }}">Dashboard</a>
-        {% if can('contacts.view') %}<a href="{{ url_for('leads') }}" class="{{ 'active' if ep.startswith('lead') }}">Contacts</a>
-        <a href="{{ url_for('tasks') }}" class="{{ 'active' if ep.startswith('task') }}">Tasks{% if open_task_count %}<span class="count">{{ open_task_count }}</span>{% endif %}</a>{% endif %}
-        {% if can('deals.view') %}<a href="{{ url_for('pipeline') }}" class="{{ 'active' if ep in ['pipeline','deal_new','deal_detail'] }}">Pipeline</a>{% endif %}
-        {% if can('analyses.view') %}<a href="{{ url_for('analyzer_list') }}" class="{{ 'active' if ep.startswith('analyzer') }}">Analyzer</a>{% endif %}
-        {% if can('open_houses.view') %}<a href="{{ url_for('open_houses') }}" class="{{ 'active' if ep.startswith('open_house') }}">Open houses</a>{% endif %}
-        {% if can('rentals.view') %}<a href="{{ url_for('rentals') }}" class="{{ 'active' if ep.startswith('rental') }}">Rentals</a>{% endif %}
-        {% if can('marketing.view') %}<a href="{{ url_for('marketing') }}" class="{{ 'active' if ep in ['marketing','market_update','fair_housing_check'] }}">Marketing</a>{% endif %}
-        {% if can('finance.view') %}<a href="{{ url_for('money') }}" class="{{ 'active' if ep.startswith('money') }}">Money</a>{% endif %}
-        {% if can('contacts.view') %}<a href="{{ url_for('inbox') }}" class="{{ 'active' if ep == 'inbox' }}">Inbox</a>{% endif %}
-        <details class="more {{ 'active' if ep in ['properties','property_detail','import_leads','import_confirm','sequences','sequence_edit','settings','team','audit_log','account_password'] }}">
-          <summary>More ▾</summary>
-          <div class="menu">
-            {% if can('properties.view') %}<a href="{{ url_for('properties') }}">Properties</a>{% endif %}
-            {% if can('contacts.import') %}<a href="{{ url_for('import_leads') }}">Import contacts</a>{% endif %}
-            {% if can('sequences.view') %}<a href="{{ url_for('sequences') }}">Follow-up sequences</a>{% endif %}
-            {% if can('team.view') %}<a href="{{ url_for('team') }}">Team</a>{% endif %}
-            {% if can('settings.manage') %}<a href="{{ url_for('settings') }}">Settings</a>{% endif %}
-            {% if can('audit.view') %}<a href="{{ url_for('audit_log') }}">Activity log</a>{% endif %}
-            <a href="{{ url_for('account_password') }}">{{ 'Set a password' if local_no_login and not s.app_password else 'Change my password' }}</a>
-          </div>
-        </details>
-      </nav>
-      <div class="spacer"></div>
-      {% if me %}<span class="small" style="color:#cfd5e1">{{ me.name }} · {{ ROLE_LABELS.get(me.role, me.role) }}</span>{% endif %}
-      {% if not local_no_login %}<form method="post" action="{{ url_for('logout') }}" class="inline">{{ csrf_field() }}<button class="linklike small" style="color:#cfd5e1">Log out</button></form>{% endif %}
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar" aria-label="Main menu">
+    <div class="sb-top">
+      <a class="brand" href="{{ url_for('dashboard') }}"><span class="mark">{{ icon('home', 15) }}</span><span class="name">Real Estate Hub</span></a>
+      <button class="sb-btn sb-collapse" type="button" data-sb-collapse title="Collapse menu" aria-label="Collapse menu">{{ icon('chevrons', 16) }}</button>
     </div>
-  </header>
+    {% if my_role %}
+    <form class="sb-search" action="{{ url_for('search') }}" method="get" role="search">
+      <label>{{ icon('search', 15) }}<input type="search" name="q" placeholder="Search…" aria-label="Search" value="{{ request.args.get('q', '') if request.endpoint == 'search' else '' }}"></label>
+    </form>
+    {% endif %}
+    <nav class="sb-nav">
+      {% for sec in nav %}
+        <div class="sb-section">{{ sec.section }}</div>
+        {% for it in sec['items'] %}
+          <a class="sb-link {{ 'active' if it.active }}" href="{{ url_for(it.endpoint) }}" title="{{ it.label }}">{{ icon(it.icon) }}<span class="label">{{ it.label }}</span>
+            {% if it.endpoint == 'tasks' and open_task_count %}<span class="badge">{{ open_task_count }}</span>{% endif %}
+            {% if it.endpoint == 'inbox' and nav_badges.get('inbox') %}<span class="badge" title="Replies waiting on you">{{ nav_badges.inbox }}</span>{% endif %}
+          </a>
+        {% endfor %}
+        {% if sec.section == 'Business' and my_role == 'owner' %}
+          <div class="sb-section">Investments</div>
+          <div class="sb-soon">Portfolio, acquisitions, tenants and maintenance arrive in a later phase.</div>
+        {% endif %}
+      {% endfor %}
+    </nav>
+    {% if my_role %}
+    <div class="sb-user">
+      {% set uname = (me.name if me else 'Owner') or 'Owner' %}
+      <a class="avatar" href="{{ url_for('account_password') }}" title="Change my password">{{ (uname.split()|map('first')|join)[:2]|upper }}</a>
+      <div class="who"><b>{{ uname }}</b><span>{{ ROLE_LABELS.get(my_role, my_role) }}{% if local_no_login %} · no login on this PC{% endif %}</span></div>
+      {% if not local_no_login %}<form method="post" action="{{ url_for('logout') }}">{{ csrf_field() }}<button class="sb-btn" title="Log out" aria-label="Log out">{{ icon('logout', 16) }}</button></form>{% endif %}
+    </div>
+    {% endif %}
+  </aside>
+  <div class="sb-backdrop" data-sb-close></div>
+  <div class="main">
+    <header class="mobilebar">
+      <button class="sb-btn" type="button" data-sb-open aria-label="Open menu" style="color:#fff">{{ icon('menu', 20) }}</button>
+      <a class="brand" href="{{ url_for('dashboard') }}"><span class="mark">{{ icon('home', 14) }}</span>Real Estate Hub</a>
+    </header>
   <main class="wrap">
     {% if local_no_login %}
       <div class="banner info"><strong>No login on this computer.</strong> That's only allowed here on your own PC; the online version always asks for a password.</div>
@@ -60,7 +68,27 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
+  </div>
+</div>
   <script>
+    // sidebar: collapse on desktop (remembered on this browser), drawer on phones
+    (function () {
+      var app = document.getElementById('app');
+      try { if (localStorage.getItem('hub-sb') === 'c') app.classList.add('sb-collapsed'); } catch (e) {}
+      document.querySelectorAll('[data-sb-collapse]').forEach(function (b) { b.addEventListener('click', function () {
+        app.classList.toggle('sb-collapsed');
+        try { localStorage.setItem('hub-sb', app.classList.contains('sb-collapsed') ? 'c' : ''); } catch (e) {}
+      }); });
+      document.querySelectorAll('[data-sb-open]').forEach(function (b) { b.addEventListener('click', function () { app.classList.add('sb-open'); }); });
+      document.querySelectorAll('[data-sb-close]').forEach(function (b) { b.addEventListener('click', function () { app.classList.remove('sb-open'); }); });
+      // "/" jumps to search
+      document.addEventListener('keydown', function (e) {
+        var t = e.target.tagName;
+        if (e.key === '/' && t !== 'INPUT' && t !== 'TEXTAREA' && t !== 'SELECT') {
+          var q = document.querySelector('.sb-search input'); if (q) { e.preventDefault(); app.classList.add('sb-open'); q.focus(); }
+        }
+      });
+    })();
     // select-all checkbox for tables
     document.querySelectorAll('[data-check-all]').forEach(function (box) {
       box.addEventListener('change', function () {

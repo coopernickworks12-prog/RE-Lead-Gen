@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import lead_name, type_pill %}
+{% block title %}Possible duplicates · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Possible duplicates</h1><div class="muted">Contacts that may be the same person. Nothing is merged until you review it.</div></div>
+  <a class="btn" href="{{ url_for('leads') }}">Back to contacts</a></div>
+<div class="card flush">
+  <table>
+    <thead><tr><th>Match</th><th>Contact A</th><th>Contact B</th><th></th></tr></thead>
+    <tbody>
+    {% for p in pairs %}
+      <tr>
+        <td><span class="pill {{ 'hot' if p.strength == 'strong' else 'warm' }}">{{ 'Likely' if p.strength == 'strong' else 'Possible' }}</span><div class="small muted">{{ p.why|sort|join(', ') }}</div></td>
+        {% for x in (p.a, p.b) %}<td><a href="{{ url_for('lead_detail', lead_id=x.id) }}"><strong>{{ lead_name(x) }}</strong></a> {{ type_pill(x.lead_type) }}
+          <div class="small muted">{{ x.email }}{% if x.phone %} · {{ x.phone|phone }}{% endif %}{% if x.address %} · {{ x.address }}{% endif %}</div></td>{% endfor %}
+        <td class="nowrap"><a class="btn sm primary" href="{{ url_for('merge_contacts', a=p.a.id, b=p.b.id) }}">Review</a>
+          <form class="inline" method="post" action="{{ url_for('dismiss_duplicate') }}">{{ csrf_field() }}<input type="hidden" name="a" value="{{ p.a.id }}"><input type="hidden" name="b" value="{{ p.b.id }}"><button class="btn sm">Not the same</button></form></td>
+      </tr>
+    {% else %}<tr><td colspan="4" class="empty" style="padding:16px">No likely duplicates found.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="help">"Likely" means the same email or phone number. "Possible" means the same name with the same address, city or ZIP.</p>
+{% endblock %}
