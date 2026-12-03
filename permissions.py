@@ -92,7 +92,9 @@ PERMISSIONS = set(MATRIX)
 
 # ---------------------------------------------------------------- pages
 # Anyone, signed in or not.
-PUBLIC_ENDPOINTS = {"login", "logout", "capture", "static", "cron", "open_house_signin", "open_house_qr"}
+PUBLIC_ENDPOINTS = {"login", "logout", "capture", "static", "cron", "open_house_signin", "open_house_qr",
+                    # machine endpoints: each checks its own API key or Twilio signature
+                    "api_leads", "api_check", "twilio_sms", "twilio_voice", "twilio_voice_after"}
 # Any signed-in person, whatever their role.
 SIGNED_IN_ENDPOINTS = {"account_password"}
 
@@ -157,6 +159,7 @@ ENDPOINT_PERMISSIONS = {
     "dismiss_duplicate": "contacts.delete",
     "merge_contacts": ("contacts.delete", "contacts.delete"),
     "score_settings": ("settings.manage", "settings.manage"),
+    "speed_settings": ("settings.manage", "settings.manage"),
     "dashboard_widgets": "dashboard.view",
     # rentals
     "rentals": ("rentals.view", "rentals.edit"),

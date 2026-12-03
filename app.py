@@ -34,6 +34,8 @@ import phase7_team
 import permissions
 import security
 import seed
+import speed
+import speed_views
 import ui
 import web
 from util import (MERGE_FIELD_NAMES, iso, local_day_start_utc, now_utc, parse_iso,
@@ -1079,6 +1081,7 @@ FIELD_GUESSES = {
 }
 IMPORT_FIELDS = list(FIELD_GUESSES)
 MAX_IMPORT_ROWS = 20000
+IMPORT_ALERT_LIMIT = 10  # alerts for the first 10 new inbound leads in one import, not hundreds
 
 
 def _norm(h):
@@ -1186,6 +1189,8 @@ def import_confirm():
             created += 1
             if auto_enroll and core.enroll(g.db, g.s, lead_id):
                 enrolled += 1
+            if defaults.get("inbound") and created <= IMPORT_ALERT_LIMIT:
+                speed.on_new_inbound_lead(g.db, g.s, lead_id, "imported as inbound")
         else:
             merged += 1
     g.db.execute("DELETE FROM uploads WHERE token=?", (token,))
@@ -1589,6 +1594,7 @@ def capture(kind):
         if (created or not lead["next_action_at"]) and not lead["has_agent"]:
             core.enroll(g.db, g.s, lead_id)
         core.add_task(g.db, lead_id, f"New website {kind} lead: {lead['first_name']} {lead['last_name']}".strip())
+        speed.on_new_inbound_lead(g.db, g.s, lead_id, f"website {kind} form")
         commit()
         try:
             engine.run_sequences(lead_id=lead_id, max_seconds=15)
@@ -1683,6 +1689,7 @@ def open_house_signin(code):
         core.log(g.db, lead_id, "inbound", f"Signed in at the open house: {oh['address']}" + (" (working with an agent)" if lead["has_agent"] else ""))
         if (created or not lead["next_action_at"]) and not lead["has_agent"]:
             core.enroll(g.db, g.s, lead_id)
+        speed.on_new_inbound_lead(g.db, g.s, lead_id, f"open house sign-in at {oh['address']}")
         commit()
         try:
             engine.run_sequences(lead_id=lead_id, max_seconds=15)
@@ -1722,6 +1729,7 @@ phase6_rentals.init(app)
 phase7_team.init(app)
 audit.init(app)
 crm_views.init(app)
+speed_views.init(app)
 ui.init(app)
 
 

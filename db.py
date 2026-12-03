@@ -340,6 +340,23 @@ LEAD_EXTRA_COLUMNS = {
 }
 
 DEFAULT_SETTINGS = {
+    # speed to lead (phase 2 of the upgrade plan)
+    "alerts_on": "1",
+    "alert_email": "",
+    "alert_sms": "0",
+    "alert_phone": "",
+    "alert_start": "7",
+    "alert_end": "21",
+    "alert_all_hours": "0",
+    "lead_email_on": "0",
+    "lead_email_folder": "Leads",
+    "public_base_url": "",
+    "forward_to": "",
+    "ring_seconds": "20",
+    "voice_agent_number": "",
+    "voice_agent_mode": "off",
+    "missed_call_text_on": "0",
+    "missed_call_text": "",
     "agent_name": "",
     "agent_phone": "",
     "agent_email": "",

@@ -82,6 +82,7 @@ def kpis(c, s, start, end):
              + _one(c, f"SELECT COUNT(*) FROM tasks t JOIN leads l ON l.id=t.lead_id WHERE t.done=0 AND t.due_at<? {sc}",
                     (iso(local_day_start_utc(s) + dt.timedelta(days=1)), *sp)),
              "kind": "actual", "url": "tasks"},
+            _speed_kpi(c, start, end, sc, sp),
             {"label": "Appointments booked", "value": _one(c, f"SELECT COUNT(*) FROM appointments a JOIN leads l ON l.id=a.lead_id "
                                                               f"WHERE a.created_at>=? AND a.created_at<? {sc}", (S, E, *sp)),
              "kind": "actual", "in_range": True},
@@ -114,6 +115,15 @@ def kpis(c, s, start, end):
         out.append({"label": "Messages sent", "value": sent, "kind": "actual", "url": "inbox", "in_range": True,
                     "note": "Handed to your email/text provider (not confirmed delivered)"})
     return out
+
+
+def _speed_kpi(c, start, end, sc, sp):
+    import speed
+    st = speed.speed_stats(c, start, end, sc, sp)
+    note = (f"Median time from a lead arriving to the first call, text or email by a person. "
+            f"{st['answered']} reached, {st['under_5']} within 5 minutes, {st['waiting']} not reached yet.")
+    return {"label": "Speed to lead (median)", "value": speed.fmt_minutes(st["median_minutes"]), "kind": "actual",
+            "in_range": True, "note": note, "url": "leads", "args": {"sort": "new"}}
 
 
 def priority_actions(c, s, limit=30):

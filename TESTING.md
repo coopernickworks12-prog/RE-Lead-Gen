@@ -4,7 +4,14 @@ Run these with **preview mode on** in Settings, so nothing is actually sent.
 
 ## Automated tests
 
-`pytest` runs about 170 checks: login rules, every role against every page, "change the number in the address bar" attempts on contacts, deals, tasks, appointments, analyses, properties and rentals, forged-form protection, public form limits, encrypted passwords, the activity log, database upgrades from the old format on SQLite and Postgres, and the phase 2 dashboard, lead pipeline, search, duplicate merging (opt-outs kept) and scoring. Set `TEST_DATABASE_URL` to include Postgres.
+`pytest` runs about 238 checks: login rules, every role against every page, "change the number in the address bar" attempts on contacts, deals, tasks, appointments, analyses, properties and rentals, forged-form protection, public form limits, encrypted passwords, the activity log, database upgrades from the old format on SQLite and Postgres, and the phase 2 dashboard, lead pipeline, search, duplicate merging (opt-outs kept) and scoring, and speed to lead (each lead-email parser against sample emails, the lead webhook, Twilio signatures, STOP, and every missed-call text-back guardrail). Set `TEST_DATABASE_URL` to include Postgres.
+
+## Speed-to-lead plan, phase 2 (on the preview link)
+1. Settings → **Speed to lead** opens. Click **Send me a test alert**: with email set up you get an email about your newest contact; without it the "Recent alerts" list says "not set up".
+2. Paste a real Zillow/Realtor.com/Homes.com lead email into **Test a lead email** → the name, email, phone and property it would pick up are shown. Nothing is saved.
+3. **Make webhook key** → the key shows once; reload and it's gone (only the start is listed). **Turn off** works.
+4. Dashboard shows **Speed to lead (median)** (a dash until a lead arrives and you contact it).
+5. Twilio, the checker and lead-email reading need setup first (see the phase report); until then they do nothing.
 
 ## Speed-to-lead plan, phase 1: hardening (on the preview link)
 1. Settings → Email: each saved password shows a green **saved** tag with an empty box ("Type a new one to replace it"). Right-click → View page source and search for part of your password: it isn't there.

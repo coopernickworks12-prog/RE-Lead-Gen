@@ -109,6 +109,9 @@ def can_call(lead):
 def record_message(conn, lead_id, direction, channel, subject, body, status, error="", external_id=None, actor=None):
     if actor is None:
         actor = "" if direction == "in" else core.actor_label()
+    if direction == "out" and status == "sent":
+        import speed
+        speed.mark_human_contact(conn, lead_id, actor)
     conn.execute(
         "INSERT INTO messages(lead_id, direction, channel, subject, body, status, error, external_id, created_at, actor) "
         "VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -141,10 +144,12 @@ def _ensure_brokerage_in_text(s, body):
 
 
 # ---------------------------------------------------------------- sending
-def send_to_lead(conn, s, lead, channel, subject, body, enforce_limits=True, automated=True):
+def send_to_lead(conn, s, lead, channel, subject, body, enforce_limits=True, automated=True, reply_ok=False):
     """Send one message (or simulate it in dry-run mode), with every compliance
     check applied. Returns (status, detail) where status is one of
-    sent | dry_run | skipped | deferred | limit | failed | blocked | task."""
+    sent | dry_run | skipped | deferred | limit | failed | blocked | task.
+    reply_ok: a text answering someone who texted you first counts as having
+    permission even without written consent (used for missed-call text-back)."""
     dry = s.get("dry_run") == "1"
     actor = "Automation" if automated else core.actor_label()
     lead = _with_open_house(conn, lead)
@@ -176,6 +181,11 @@ def send_to_lead(conn, s, lead, channel, subject, body, enforce_limits=True, aut
 
     if channel == "sms":
         why = can_text(lead)
+        if why == "no written consent to receive texts" and reply_ok and conn.execute(
+                "SELECT 1 FROM messages WHERE lead_id=? AND channel='sms' AND direction='in'", (lead["id"],)).fetchone():
+            if lead.get("dnc"):
+                return "skipped", "number is on the Do Not Call list"
+            why = None
         if why:
             return "skipped", why
         nxt = sms_window_next(s, now_utc())

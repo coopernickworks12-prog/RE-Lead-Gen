@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Settings · Hub{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Settings</h1></div>
+<div class="page-head"><h1>Settings</h1><a class="btn" href="{{ url_for('speed_settings') }}">Speed to lead: alerts, lead emails, calls</a></div>
 <div class="grid g-side">
 <div>
 <form method="post" class="card">{{ csrf_field() }}
@@ -186,6 +186,7 @@
       <a class="btn sm" href="{{ url_for('backup_zip') }}">Download full backup</a>
       <a class="btn sm" href="{{ url_for('export_csv') }}">Export contacts (CSV)</a>
       <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="rescore"><button class="btn sm">Rescore all contacts</button></form>
+      <a class="btn sm" href="{{ url_for('speed_settings') }}">Speed to lead</a>
       <a class="btn sm" href="{{ url_for('score_settings') }}">Lead scoring weights</a>
       <a class="btn sm" href="{{ url_for('lead_stages') }}">Lead pipeline stages</a>
     </div>

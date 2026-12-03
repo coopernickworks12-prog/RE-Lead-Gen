@@ -149,12 +149,37 @@ def _m005_crm(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS ix_messages_created ON messages(created_at)")
 
 
+def _m006_speed_to_lead(conn):
+    """Speed to lead: when a lead arrived and when a person first reached out,
+    alerts to the owner, API keys for the lead webhook, and which lead emails
+    were already read."""
+    pk = "SERIAL PRIMARY KEY" if conn.pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    db.ensure_columns(conn, "leads", {"received_at": "TEXT", "first_human_contact_at": "TEXT"})
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_leads_received ON leads(received_at)")
+    # Existing inbound leads: arrival = when they were created (best information available).
+    conn.execute("UPDATE leads SET received_at=created_at WHERE received_at IS NULL AND inbound=1")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS lead_alerts (
+        id {pk}, lead_id INTEGER REFERENCES leads(id) ON DELETE CASCADE, reason TEXT DEFAULT '',
+        created_at TEXT NOT NULL, due_at TEXT, sent_at TEXT, channels TEXT DEFAULT '', status TEXT DEFAULT 'pending',
+        detail TEXT DEFAULT '')""")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_lead_alerts_status ON lead_alerts(status, due_at)")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS api_keys (
+        id {pk}, name TEXT NOT NULL, prefix TEXT NOT NULL, key_hash TEXT NOT NULL, purpose TEXT DEFAULT 'leads',
+        created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_api_keys_hash ON api_keys(key_hash)")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS processed_lead_emails (
+        id {pk}, message_id TEXT NOT NULL, source TEXT DEFAULT '', lead_id INTEGER, result TEXT DEFAULT '',
+        created_at TEXT NOT NULL)""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_processed_lead_emails ON processed_lead_emails(message_id)")
+
+
 MIGRATIONS = [
     (1, "baseline schema", _m001_baseline),
     (2, "audit log, rate limits, per-account login limits", _m002_security_tables),
     (3, "record ownership columns and indexes", _m003_ownership_columns),
     (4, "hash plain login password, encrypt stored secrets", _m004_protect_stored_secrets),
     (5, "lead pipeline, dashboard preferences, duplicate decisions", _m005_crm),
+    (6, "speed to lead: arrival/first-contact times, alerts, API keys, lead emails", _m006_speed_to_lead),
 ]
 LATEST = MIGRATIONS[-1][0]
 

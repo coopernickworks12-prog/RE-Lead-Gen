@@ -1,0 +1,7 @@
+From: Bank <alerts@mybank.example>
+To: agent@example.com
+Subject: Your statement is ready
+Message-ID: <bank-1@mybank.example>
+Content-Type: text/plain; charset=utf-8
+
+Your monthly statement is available. Call 800-555-0100 with questions.

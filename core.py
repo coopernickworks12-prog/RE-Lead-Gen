@@ -52,11 +52,17 @@ SOURCES = [
     ("open_house", "Open house", "both"),
     ("sign_call", "Sign call", "buyer"),
     ("sphere", "Sphere / past client", "both"),
+    ("homes", "Homes.com", "both"),
+    ("voice_agent", "AI receptionist / phone call", "both"),
+    ("call_in", "Called in", "both"),
+    ("text_in", "Texted in", "both"),
+    ("api", "Other app (webhook)", "both"),
     ("manual", "Other", "both"),
 ]
 SOURCE_LABELS = {k: v for k, v, _ in SOURCES}
 # Sources where the person reached out to you (or already knows you).
-INBOUND_SOURCES = {"website", "zillow", "realtor", "facebook", "referral", "open_house", "sign_call", "sphere", "rental_portal"}
+INBOUND_SOURCES = {"website", "zillow", "realtor", "facebook", "referral", "open_house", "sign_call", "sphere", "rental_portal",
+                   "homes", "voice_agent", "call_in", "text_in", "api"}
 
 TEXT_FIELDS = ["first_name", "last_name", "email", "phone", "address", "city", "state", "zip", "area", "notes"]
 INT_FIELDS = ["price_min", "price_max", "timeframe_months", "years_owned", "equity_pct", "open_house_id"]
@@ -135,6 +141,8 @@ def actor_label():
         from flask import g, has_request_context
         if not has_request_context():
             return "Automation"
+        if getattr(g, "actor_override", None):
+            return g.actor_override
         u = getattr(g, "user", None)
         if u:
             return u.get("name") or u.get("email") or f"User {u['id']}"
@@ -147,6 +155,9 @@ def actor_label():
 
 def log(conn, lead_id, kind, detail=""):
     actor = "Automation" if kind in AUTOMATION_KINDS else actor_label()
+    if kind == "call" and not detail.startswith("Missed call"):
+        import speed
+        speed.mark_human_contact(conn, lead_id, actor)  # a logged phone call is human contact
     conn.execute(
         "INSERT INTO activities(lead_id, kind, detail, created_at, user_id, actor) VALUES(?,?,?,?,?,?)",
         (lead_id, kind, detail, iso(now_utc()), _current_user_id(), actor),

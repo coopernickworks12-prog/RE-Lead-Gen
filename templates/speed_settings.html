@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Speed to lead · Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Speed to lead</h1>
+  <div class="muted">Get told about new leads within minutes, pull in portal lead emails, and catch missed calls.</div></div>
+  <a class="btn" href="{{ url_for('settings') }}">Back to settings</a></div>
+
+{% if new_key %}
+<div class="card" style="border:2px solid var(--ok)">
+  <h2>Your new {{ 'checker' if new_key.purpose == 'checker' else 'webhook' }} key: copy it now</h2>
+  <p class="small">This is the only time it's shown. If you lose it, make a new one and turn this one off.</p>
+  <input type="text" readonly value="{{ new_key.raw }}" onclick="this.select()" style="font-family:monospace;width:100%">
+  {% if new_key.purpose == 'checker' %}
+  <p class="small" style="margin-top:8px">Paste this into cron-job.org as the URL: <code>{{ base }}/api/check?key={{ new_key.raw }}</code></p>
+  {% else %}
+  <p class="small" style="margin-top:8px">Send it as the header <code>Authorization: Bearer {{ new_key.raw }}</code> with POSTs to <code>{{ base }}/api/leads</code>.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="save">
+<div class="grid g2">
+  <div class="card">
+    <h2>New-lead alerts (to you only)</h2>
+    <label class="check field"><input type="checkbox" name="alerts_on" {{ 'checked' if s.alerts_on == '1' }}>
+      <span>Alert me about every new inbound lead</span></label>
+    <div class="fields">
+      <div class="field"><label>Alert email</label><input type="email" name="alert_email" value="{{ s.alert_email }}" placeholder="{{ s.agent_email or s.smtp_user or 'you@example.com' }}">
+        <div class="help">Blank uses your agent email. {% if not email_ok %}<b>Email sending isn't set up yet</b> (Settings → Email).{% endif %}</div></div>
+      <div class="field"><label>Alert text number</label><input type="tel" name="alert_phone" value="{{ s.alert_phone }}" placeholder="Your cell"></div>
+    </div>
+    <label class="check field"><input type="checkbox" name="alert_sms" {{ 'checked' if s.alert_sms == '1' }}>
+      <span>Also text me {% if not sms_ok %}<span class="muted">(needs Twilio)</span>{% endif %}</span></label>
+    <div class="fields">
+      <div class="field"><label>Alert hours start</label><input type="number" min="0" max="23" name="alert_start" value="{{ s.alert_start }}"></div>
+      <div class="field"><label>Alert hours end</label><input type="number" min="1" max="24" name="alert_end" value="{{ s.alert_end }}"></div>
+    </div>
+    <label class="check field"><input type="checkbox" name="alert_all_hours" {{ 'checked' if s.alert_all_hours == '1' }}>
+      <span>Alert me around the clock</span></label>
+    <p class="help">Outside alert hours, normal leads wait until the hours start. Hot leads (score 70+) and missed calls always alert right away. It's {{ 'inside' if in_hours else 'outside' }} alert hours now.
+      Alerts go only to you, so they don't count against outreach limits and aren't blocked by the license lock or preview mode.</p>
+  </div>
+
+  <div class="card">
+    <h2>Portal lead emails</h2>
+    <label class="check field"><input type="checkbox" name="lead_email_on" {{ 'checked' if s.lead_email_on == '1' }}>
+      <span>Read Zillow, Realtor.com, Homes.com and Facebook lead emails</span></label>
+    <div class="field"><label>Gmail label (or mail folder)</label><input type="text" name="lead_email_folder" value="{{ s.lead_email_folder }}"></div>
+    <p class="help">In Gmail, make a filter for emails from zillow.com, realtor.com, homes.com and facebookmail.com and have it apply this label. The app reads only that label, with the inbox login in Settings. Nothing is marked read, moved or deleted.</p>
+    <h2 style="margin-top:14px">Website address</h2>
+    <div class="field"><label>Public address of this app</label><input type="url" name="public_base_url" value="{{ s.public_base_url }}" placeholder="https://your-app.vercel.app"></div>
+    <p class="help">Used for links in alerts and to check Twilio's signatures. Use your live address, not a preview.</p>
+  </div>
+
+  <div class="card">
+    <h2>Calls (Twilio)</h2>
+    {% if not sms_ok %}<p class="small muted">Twilio isn't set up yet. Everything here stays off until it is.</p>{% endif %}
+    <div class="fields">
+      <div class="field"><label>Ring my cell</label><input type="tel" name="forward_to" value="{{ s.forward_to }}" placeholder="Your cell"></div>
+      <div class="field"><label>Seconds to ring</label><input type="number" min="10" max="45" name="ring_seconds" value="{{ s.ring_seconds }}"></div>
+    </div>
+    <label class="check field"><input type="checkbox" name="missed_call_text_on" {{ 'checked' if s.missed_call_text_on == '1' }}>
+      <span>Text back missed callers</span></label>
+    <div class="field"><label>Missed-call text</label><textarea name="missed_call_text" style="min-height:70px" placeholder="{{ default_missed }}">{{ s.missed_call_text }}</textarea></div>
+    <p class="help">Sent only if the caller agreed to texts or texted you first, only during your calling hours, never to Do Not Call numbers, and it counts toward the 3-per-day limit. It also follows your license lock and preview mode. Otherwise you get an urgent "call back" task.</p>
+  </div>
+
+  <div class="card">
+    <h2>AI receptionist (optional)</h2>
+    <div class="field"><label>Receptionist phone number</label><input type="tel" name="voice_agent_number" value="{{ s.voice_agent_number }}" placeholder="Number from your voice-agent service"></div>
+    <div class="field"><label>Send calls to it</label>
+      <select name="voice_agent_mode">
+        <option value="off" {{ 'selected' if s.voice_agent_mode == 'off' }}>Never</option>
+        <option value="after_hours" {{ 'selected' if s.voice_agent_mode == 'after_hours' }}>After calling hours</option>
+        <option value="after_hours_and_unanswered" {{ 'selected' if s.voice_agent_mode == 'after_hours_and_unanswered' }}>After hours, and when I don't answer</option>
+      </select></div>
+    <p class="help">Have the receptionist service send its call summary to the lead webhook below with <code>"source": "voice_agent"</code> and a <code>call</code> object. Many such services say on the call that it's an AI and may be recorded; check that yours does, since Florida requires everyone's consent to record.</p>
+  </div>
+</div>
+<div class="btn-row" style="margin:4px 0 18px"><button class="btn primary">Save</button></div>
+</form>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Try it</h2>
+    <div class="btn-row">
+      <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="test_alert"><button class="btn sm">Send me a test alert</button></form>
+      <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="check_emails"><button class="btn sm">Check lead emails now</button></form>
+    </div>
+    <p class="help">The test alert uses your newest contact. Last automatic check: {{ last_check|local if last_check else 'never (set up the checker below)' }}.</p>
+    <form method="post" style="margin-top:12px">{{ csrf_field() }}<input type="hidden" name="action" value="test_parse">
+      <div class="field"><label>Test a lead email</label>
+        <textarea name="raw_email" style="min-height:110px" placeholder="Paste a lead email here (in Gmail: ⋮ → Show original → copy). Nothing is saved."></textarea></div>
+      <button class="btn sm">See what would be picked up</button>
+    </form>
+    {% if parsed %}
+    <table class="small" style="margin-top:10px"><tbody>
+      {% if parsed.error %}<tr><td>{{ parsed.error }}</td></tr>{% else %}
+      {% for k in ['portal','first_name','last_name','email','phone','address','lead_type','price_max','needs_attention','notes'] %}
+      <tr><th style="width:120px">{{ k.replace('_',' ') }}</th><td style="white-space:pre-wrap">{{ parsed[k] or '—' }}</td></tr>{% endfor %}{% endif %}
+    </tbody></table>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>5-minute checker</h2>
+    <p class="small">Vercel's free plan only runs the app's own timer once a day, so a free service (cron-job.org) visits this app every 5 minutes. Each visit reads new lead emails, sends held alerts and runs any due follow-ups.</p>
+    <ol class="small">
+      <li>Click <b>Make checker key</b> below and copy the address it shows.</li>
+      <li>At cron-job.org (free account), create a cron job with that address, every 5 minutes.</li>
+      <li>Come back here: "Last automatic check" should update within 5 minutes.</li>
+    </ol>
+    <form method="post" class="btn-row">{{ csrf_field() }}<input type="hidden" name="action" value="new_checker_key">
+      <input type="text" name="name" value="cron-job.org" style="max-width:180px"><button class="btn sm">Make checker key</button></form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Lead webhook keys</h2>
+  <p class="small">For Zapier, Facebook Lead Ads, your website builder or an AI receptionist: they POST JSON to <code>{{ base }}/api/leads</code>. Full details are in <code>docs/LEAD_WEBHOOK.md</code>. Example body:</p>
+  <pre class="small" style="background:var(--bg-soft,#f6f7f9);padding:10px;border-radius:8px;overflow:auto">{{ sample }}</pre>
+  <form method="post" class="btn-row">{{ csrf_field() }}<input type="hidden" name="action" value="new_key">
+    <input type="text" name="name" placeholder="Name it (e.g. Zapier)" style="max-width:220px"><button class="btn sm">Make webhook key</button></form>
+  {% if keys %}
+  <table class="small" style="margin-top:12px"><thead><tr><th>Name</th><th>Kind</th><th>Starts with</th><th>Made</th><th>Last used</th><th></th></tr></thead><tbody>
+    {% for k in keys %}<tr>
+      <td>{{ k.name }}</td><td>{{ 'checker' if k.purpose == 'checker' else 'webhook' }}</td><td><code>{{ k.prefix }}…</code></td>
+      <td>{{ k.created_at|local }}</td><td>{{ k.last_used_at|local if k.last_used_at else '—' }}</td>
+      <td>{% if k.revoked_at %}<span class="pill dry">off</span>{% else %}
+        <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="revoke_key"><input type="hidden" name="id" value="{{ k.id }}"><button class="btn sm">Turn off</button></form>{% endif %}</td>
+    </tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+</div>
+
+<div class="grid g2">
+  <div class="card flush">
+    <h2 style="padding:14px 18px 0">Recent lead emails</h2>
+    <table class="small"><tbody>
+      {% for r in recent %}<tr><td>{{ r.created_at|local }}</td><td>{{ r.source or '—' }}</td>
+        <td>{% if r.lead_id %}<a href="{{ url_for('lead_detail', lead_id=r.lead_id) }}">{{ (r.first_name ~ ' ' ~ r.last_name).strip() or 'contact' }}</a>{% endif %}</td><td>{{ r.result }}</td></tr>
+      {% else %}<tr><td class="muted">None yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card flush">
+    <h2 style="padding:14px 18px 0">Recent alerts</h2>
+    <table class="small"><tbody>
+      {% for a in alerts %}<tr><td>{{ a.created_at|local }}</td><td>{{ (a.first_name ~ ' ' ~ a.last_name).strip() }}</td><td>{{ a.reason }}</td>
+        <td><span class="pill {{ 'ok' if a.status == 'sent' else ('info' if a.status == 'pending' else 'bad') }}">{{ a.status.replace('_',' ') }}</span>{% if a.detail %} <span class="muted">{{ a.detail }}</span>{% endif %}</td></tr>
+      {% else %}<tr><td class="muted">None yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</div>
+{% endblock %}

@@ -28,7 +28,8 @@ REMEMBER_IDLE_DAYS = 7
 MAX_FAILED_PER_IP = 8         # per 15 minutes
 MAX_FAILED_PER_ACCOUNT = 10   # per 15 minutes, across all IPs
 MIN_PASSWORD_LENGTH = 12
-CSRF_EXEMPT = {"cron"}        # machine-to-machine; protected by CRON_SECRET instead
+# Machine-to-machine; each is protected by its own secret (CRON_SECRET, an API key, or Twilio's signature).
+CSRF_EXEMPT = {"cron", "api_leads", "api_check", "twilio_sms", "twilio_voice", "twilio_voice_after"}
 
 COMMON_PASSWORDS = {
     "password", "password1", "password12", "password123", "passw0rd", "123456789012", "1234567890",

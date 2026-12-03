@@ -13,6 +13,8 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 | 2. UI and CRM | `phase-2-ui-crm` | **Live** (merged into main 2026-12-01 after owner approval) |
 | Extra: "Remember me" login | `remember-me` | **Live** |
 | Extra: live-site login off switch | `login-off-switch` | **Live**, switch ON (owner's request 2026-12-03) |
+| Speed-to-lead plan 1: hardening | `phase-1-hardening` | **Live** |
+| Speed-to-lead plan 2: speed to lead | `phase-2-speed-to-lead` | Preview, waiting for OK |
 | 3. BI and automation | — | Not started |
 | 4. Property and transaction intelligence | — | Not started |
 | 5. Investment portfolio | — | Not started |
@@ -22,8 +24,8 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 
 **Roadmap changed 2026-12-03.** The owner's "Real Estate Hub Upgrade Prompt" (speed to lead) replaces the old phases 3–6.
 Investment portfolio work comes AFTER it ("then we will add the investment part"). New phases:
-1. Quick hardening — branch `phase-1-hardening` (built; waiting for OK)
-2. Speed to lead (alerts, lead-email parsers, `POST /api/leads`, Twilio webhooks + missed-call text-back, voice-agent hook, speed-to-lead metric)
+1. Quick hardening — **Live** (merged 2026-12-03)
+2. Speed to lead — branch `phase-2-speed-to-lead` (built 2026-12-03; waiting for OK). Details below.
 3. Buyer agreement workflow
 4. Appointments and calendar (start with an ICS feed; Google two-way sync needs a verified Google app)
 5. AI assist (Claude API, approval before sending)
@@ -33,8 +35,27 @@ Owner rules from that prompt: leave the login setup alone (owner manages LOGIN_O
 preview-mode settings; every new sending path except alerts to the owner goes through the existing compliance checks;
 ask before paid services or new dependencies; stop for OK after each phase.
 
-Open decisions for phase 2: how to run frequent checks (free external pinger to /api/cron vs. Vercel Pro ~$20/mo);
-Twilio account and US texting registration (costs to be confirmed before signup); how Facebook leads reach email.
+Decided: frequent checks use the free cron-job.org pinger hitting `/api/check` (owner chose "free checker"), not Vercel Pro.
+Still open: Twilio account + US texting registration (owner hasn't signed up; all Twilio features stay off until then);
+how Facebook leads arrive (Facebook's own emails often lack details; Zapier → webhook is the reliable path).
+
+## Speed-to-lead phase 2 — done on `phase-2-speed-to-lead`
+- Migration 6 (additive): `leads.received_at`, `leads.first_human_contact_at`, tables `lead_alerts`, `api_keys`,
+  `processed_lead_emails`. Old inbound leads get `received_at = created_at`.
+- `speed.py`: intake from any channel, owner alerts (email, optional text; alert hours 7–21 default; hot leads and
+  missed calls alert immediately; others held, then sent by the checker), missed-call handling, speed metric.
+- `lead_email.py`: Zillow / Realtor.com / Homes.com / Facebook parsers (portal wording + generic "Name:/Email:/Phone:"
+  fallback), read-only IMAP of a Gmail label (default "Leads"), each message processed once. Sample emails in
+  `tests/fixtures/lead_emails/` are modeled on typical layouts, not copies of real ones; the owner should paste a real
+  one into the "Test a lead email" box to confirm.
+- `speed_views.py`: `POST /api/leads` (hashed, revocable keys; docs/LEAD_WEBHOOK.md), `/api/check` (separate checker
+  key), `/api/twilio/sms`, `/api/twilio/voice`, `/api/twilio/voice/after` (Twilio signature required), owner page
+  `/settings/speed`.
+- Guardrails: missed-call text-back calls `engine.send_to_lead` (license lock, preview mode, consent-or-texted-first,
+  calling hours, 3/24h, DNC, STOP). Otherwise an urgent call-back task. Stranger texting STOP → DNC only.
+- Metric: first outbound message/logged call by a person (not "Automation", "Phone system" or a webhook).
+  Dashboard KPI "Speed to lead (median)".
+- Tests: tests/test_speed_to_lead.py (52, incl. one on Postgres). Full suite 238 passing.
 
 ## Upgrade plan phase 1 (hardening) — done on `phase-1-hardening`
 Most was already in place from the security phase (encrypted secrets never sent to the browser; rate limits, honeypot

@@ -64,6 +64,17 @@ Follow-ups then run daily at about 10 a.m. Eastern (see `vercel.json`) and whene
 - **Duplicates** (Contacts → Find duplicates): likely matches (same email or phone) and possible ones (same name and address/city/ZIP). Review side by side and choose values; nothing merges automatically. Merging keeps all history, and any opt-out, Do Not Call or "working with another agent" flag from either record.
 - **Lead scoring** is explained on every contact and adjustable in Settings → Lead scoring weights. It uses intent, engagement, stated financing, relationship and activity, never protected characteristics or stand-ins for them, and it is not a credit judgment. Scores refresh daily.
 
+## Speed to lead
+
+Settings → **Speed to lead**. Everything here is optional and off until set up.
+
+- **Alerts to you** about every new inbound lead (email; text too if Twilio is set up), with tap-to-call. Outside your alert hours they wait until morning, except hot leads and missed calls.
+- **Portal lead emails**: a Gmail filter labels Zillow, Realtor.com, Homes.com and Facebook lead emails "Leads"; the app reads that label (read-only) and creates the contact, the follow-up and the task.
+- **Lead webhook** `POST /api/leads` for Zapier, Facebook Lead Ads, website builders and AI receptionists. See `docs/LEAD_WEBHOOK.md`.
+- **5-minute checker**: a free cron-job.org job calls `/api/check?key=…` every 5 minutes (Vercel's free plan only runs the app's own timer daily).
+- **Twilio (optional, paid)**: incoming texts are handled instantly (STOP takes effect immediately); calls ring your cell, and missed callers get a text back only when every outreach rule allows it, otherwise you get an urgent call-back task. Optional AI receptionist forwarding.
+- **Speed to lead (median)** on the dashboard: minutes from a lead arriving to the first call, text or email by a person.
+
 ## Security and access
 
 - **Login:** the online version requires a login unless the owner turns it off (see "Turning the online login off"). "No login" mode exists only on your own computer, and even there only for the computer itself (not phones or other devices on your Wi-Fi).
