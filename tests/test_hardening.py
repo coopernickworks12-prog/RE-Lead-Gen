@@ -184,3 +184,76 @@ def test_errors_do_not_leak_details(hosted_app, monkeypatch):
     finally:
         appmod.app.config["TESTING"] = True
         appmod.app.config["PROPAGATE_EXCEPTIONS"] = None
+
+
+# ---------------------------------------------------------------- upgrade plan, phase 1
+SECRETS = {"smtp_pass": "smtp-SECRET-value-111", "imap_pass": "imap-SECRET-value-222", "twilio_token": "twilio-SECRET-value-333"}
+
+
+def test_secrets_never_reach_the_browser(hosted_app):
+    """No page, export or backup ever contains a stored password, even for the owner."""
+    import zipfile
+    import db
+    from tests.conftest import make_deal
+    conn = db.connect()
+    db.set_settings(conn, SECRETS)
+    conn.close()
+    make_deal(make_lead())
+    c = hosted_app.test_client()
+    login_owner(c)
+    pages = [r.rule for r in hosted_app.url_map.iter_rules()
+             if "GET" in r.methods and "<" not in r.rule and not r.rule.startswith(("/static", "/api/cron", "/logout"))]
+    pages += ["/leads/1", "/deals/1", "/settings?x=1"]
+    seen = 0
+    for path in pages:
+        body = c.get(path).data
+        seen += 1
+        for v in SECRETS.values():
+            assert v.encode() not in body, (path, v)
+        assert b"enc:" not in body, path  # not even the encrypted form
+    assert seen > 30
+    z = zipfile.ZipFile(io.BytesIO(c.get("/backup.zip").data))
+    for name in z.namelist():
+        data = z.read(name)
+        for v in SECRETS.values():
+            assert v.encode() not in data, name
+        assert b"enc:" not in data, name
+
+
+def test_settings_shows_saved_and_can_clear_every_secret(hosted_app):
+    import db
+    conn = db.connect()
+    db.set_settings(conn, SECRETS)
+    conn.close()
+    c = hosted_app.test_client()
+    login_owner(c)
+    page = c.get("/settings").data
+    assert page.count(b"Type a new one to replace it") == 3
+    for k in SECRETS:
+        assert f'name="clear_{k}"'.encode() in page
+    post(c, "/settings", {"action": "save", "clear_imap_pass": "on"})
+    conn = db.connect()
+    s = db.get_settings(conn)
+    conn.close()
+    assert s["imap_pass"] == "" and s["smtp_pass"] == SECRETS["smtp_pass"]  # blank fields keep what's saved
+
+
+def test_one_cap_across_all_public_forms(hosted_app, monkeypatch):
+    import app as appmod
+    _license_on()
+    monkeypatch.setattr(security, "form_time_problem", lambda *a, **k: None)
+    monkeypatch.setattr(appmod, "PUBLIC_FORMS_PER_HOUR", 5)
+    c = hosted_app.test_client()
+    codes = []
+    for i, kind in enumerate(["buyer", "seller", "renter", "landlord", "investor", "buyer", "seller"]):
+        page = c.get(f"/capture/{kind}").data
+        ts = page.split(b'name="form_ts" value="')[1].split(b'"')[0].decode()
+        codes.append(post(c, f"/capture/{kind}", {"first_name": "V", "email": f"cap{i}@example.com", "form_ts": ts}).status_code)
+    assert codes[:5] == [200] * 5 and 429 in codes[5:]
+
+
+def test_open_house_signin_has_bot_protection(hosted_app):
+    _license_on()
+    sql("INSERT INTO open_houses(address, date, code, created_at) VALUES('5 Sign In Ct','2030-01-01','ohcode1','x')")
+    r = hosted_app.test_client().get("/oh/ohcode1")
+    assert r.status_code == 200 and b'name="website"' in r.data and b'name="form_ts"' in r.data

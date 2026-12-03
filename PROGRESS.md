@@ -20,7 +20,27 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 
 ## Exact next step
 
-1. When the owner asks, start phase 3 (BI and automation) on branch `phase-3-automation`.
+**Roadmap changed 2026-12-03.** The owner's "Real Estate Hub Upgrade Prompt" (speed to lead) replaces the old phases 3–6.
+Investment portfolio work comes AFTER it ("then we will add the investment part"). New phases:
+1. Quick hardening — branch `phase-1-hardening` (built; waiting for OK)
+2. Speed to lead (alerts, lead-email parsers, `POST /api/leads`, Twilio webhooks + missed-call text-back, voice-agent hook, speed-to-lead metric)
+3. Buyer agreement workflow
+4. Appointments and calendar (start with an ICS feed; Google two-way sync needs a verified Google app)
+5. AI assist (Claude API, approval before sending)
+6. Nurture and polish (power hour, home-value touches, listing-alert links, referrals, PWA, Resend/Postmark)
+Then: investment portfolio.
+Owner rules from that prompt: leave the login setup alone (owner manages LOGIN_OFF_ONLINE); never flip the license or
+preview-mode settings; every new sending path except alerts to the owner goes through the existing compliance checks;
+ask before paid services or new dependencies; stop for OK after each phase.
+
+Open decisions for phase 2: how to run frequent checks (free external pinger to /api/cron vs. Vercel Pro ~$20/mo);
+Twilio account and US texting registration (costs to be confirmed before signup); how Facebook leads reach email.
+
+## Upgrade plan phase 1 (hardening) — done on `phase-1-hardening`
+Most was already in place from the security phase (encrypted secrets never sent to the browser; rate limits, honeypot
+and fill-time token on public forms). Added: IMAP password "clear" option and "saved / type a new one to replace it"
+wording for all three secrets; one per-connection cap across all public forms (80/hour) on top of each form's own cap;
+tests that crawl every page, export and backup to prove no secret (plain or encrypted) is ever sent.
 
 ## Live-site login switch (2026-12-03, owner's explicit request)
 The owner asked to disable the password on the live site after being told the risk (anyone with the link gets full

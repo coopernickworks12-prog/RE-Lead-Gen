@@ -6,6 +6,11 @@ Run these with **preview mode on** in Settings, so nothing is actually sent.
 
 `pytest` runs about 170 checks: login rules, every role against every page, "change the number in the address bar" attempts on contacts, deals, tasks, appointments, analyses, properties and rentals, forged-form protection, public form limits, encrypted passwords, the activity log, database upgrades from the old format on SQLite and Postgres, and the phase 2 dashboard, lead pipeline, search, duplicate merging (opt-outs kept) and scoring. Set `TEST_DATABASE_URL` to include Postgres.
 
+## Speed-to-lead plan, phase 1: hardening (on the preview link)
+1. Settings → Email: each saved password shows a green **saved** tag with an empty box ("Type a new one to replace it"). Right-click → View page source and search for part of your password: it isn't there.
+2. The IMAP password (under "Reply checking") now has a **clear** box like the others.
+3. Public forms: nothing visible changes; the protections are covered by the automated tests.
+
 ## Upgrade phase 2: interface and CRM (on the preview link)
 Remember: the preview uses your live database.
 1. The menu is now on the left. Click « to collapse it; on your phone, use ☰. Press `/` and search for a contact's last name.

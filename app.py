@@ -1511,12 +1511,15 @@ def _public_form_check(form, bucket, limit_per_hour):
     problem = security.form_time_problem(app.secret_key, form.get("form_ts"))
     if problem:
         return problem
-    if security.rate_limited(g.db, f"{bucket}:{request.remote_addr}", limit_per_hour, 60):
+    # one cap across every public form, so a bot can't get around it by switching forms
+    if (security.rate_limited(g.db, f"public:{request.remote_addr}", PUBLIC_FORMS_PER_HOUR, 60)
+            or security.rate_limited(g.db, f"{bucket}:{request.remote_addr}", limit_per_hour, 60)):
         audit.log("security.rate_limited", detail=bucket)
         return "slow_down"
     return None
 
 
+PUBLIC_FORMS_PER_HOUR = 80  # all public forms together, per connection (an open house tablet signs in many visitors)
 PUBLIC_FORM_MESSAGES = {
     "stale": "This page was open for a long time. Please check your details and submit again.",
     "slow_down": "We've received several submissions from this connection. Please wait a little and try again.",

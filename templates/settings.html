@@ -58,7 +58,7 @@
       <div class="field"><label>SMTP server</label><input type="text" name="smtp_host" value="{{ s.smtp_host }}"><div class="help">Gmail: smtp.gmail.com · Outlook: smtp.office365.com</div></div>
       <div class="field"><label>Port</label><input type="number" name="smtp_port" value="{{ s.smtp_port }}"></div>
       <div class="field"><label>Email address / username</label><input type="text" name="smtp_user" value="{{ s.smtp_user }}"></div>
-      <div class="field"><label>Password / app password</label><input type="password" name="smtp_pass" placeholder="{{ '•••••••• saved' if s.smtp_pass else '' }}" autocomplete="new-password">
+      <div class="field"><label>Password / app password{% if s.smtp_pass %} <span class="pill ok">saved</span>{% endif %}</label><input type="password" name="smtp_pass" placeholder="{{ 'Type a new one to replace it' if s.smtp_pass else '' }}" autocomplete="new-password">
         {% if s.smtp_pass %}<label class="check small"><input type="checkbox" name="clear_smtp_pass"> clear</label>{% endif %}</div>
       <div class="field"><label>From name</label><input type="text" name="from_name" value="{{ s.from_name }}" placeholder="{{ s.agent_name or 'Your name' }}"></div>
     </div>
@@ -67,7 +67,8 @@
         <div class="field"><label>IMAP server</label><input type="text" name="imap_host" value="{{ s.imap_host }}"><div class="help">Gmail: imap.gmail.com · Outlook: outlook.office365.com</div></div>
         <div class="field"><label>Port</label><input type="number" name="imap_port" value="{{ s.imap_port }}"></div>
         <div class="field"><label>Username (if different)</label><input type="text" name="imap_user" value="{{ s.imap_user }}"></div>
-        <div class="field"><label>Password (if different)</label><input type="password" name="imap_pass" placeholder="{{ '•••••••• saved' if s.imap_pass else '' }}" autocomplete="new-password"></div>
+        <div class="field"><label>Password (if different){% if s.imap_pass %} <span class="pill ok">saved</span>{% endif %}</label><input type="password" name="imap_pass" placeholder="{{ 'Type a new one to replace it' if s.imap_pass else '' }}" autocomplete="new-password">
+          {% if s.imap_pass %}<label class="check small"><input type="checkbox" name="clear_imap_pass"> clear</label>{% endif %}</div>
       </div>
     </details>
   </fieldset>
@@ -77,7 +78,7 @@
     <p class="small muted">Optional. Create a Twilio account, buy a local number, and complete <strong>A2P 10DLC registration</strong> (required by US carriers for business texting, usually a few days). Twilio's Console shows your Account SID and Auth Token.</p>
     <div class="fields">
       <div class="field"><label>Account SID</label><input type="text" name="twilio_sid" value="{{ s.twilio_sid }}"></div>
-      <div class="field"><label>Auth token</label><input type="password" name="twilio_token" placeholder="{{ '•••••••• saved' if s.twilio_token else '' }}" autocomplete="new-password">
+      <div class="field"><label>Auth token{% if s.twilio_token %} <span class="pill ok">saved</span>{% endif %}</label><input type="password" name="twilio_token" placeholder="{{ 'Type a new one to replace it' if s.twilio_token else '' }}" autocomplete="new-password">
         {% if s.twilio_token %}<label class="check small"><input type="checkbox" name="clear_twilio_token"> clear</label>{% endif %}</div>
       <div class="field"><label>Twilio phone number</label><input type="tel" name="twilio_from" value="{{ s.twilio_from }}"></div>
     </div>
