@@ -160,6 +160,7 @@ def inject():
         "outreach_allowed": compliance.outreach_allowed(s) if s else False,
         "my_role": permissions.current_role(),
         "local_no_login": getattr(g, "local_bypass", False),
+        "online_login_off": getattr(g, "local_bypass", False) and security.is_hosted(),
         "config_warnings": CONFIG_WARNINGS,
         "temp": scoring.label,
         "roles_of": core.roles_of,
@@ -232,7 +233,7 @@ def local_today():
 def login():
     if security.is_authenticated() and request.method == "GET":
         return redirect(url_for("dashboard"))
-    if request.method == "GET" and not security.is_hosted() and security.local_bypass_allowed(g.s):
+    if request.method == "GET" and security.local_bypass_allowed(g.s):
         return redirect(url_for("dashboard"))  # no login on this computer
     if request.method == "POST":
         ip = request.remote_addr or "?"
@@ -1498,7 +1499,8 @@ CAPTURE_KINDS = {
 def _public_gate():
     """Florida: no advertising until your license is active under a broker.
     Public pages show 'coming soon' until then (you can still preview them while logged in)."""
-    return compliance.outreach_allowed(g.s) or security.is_authenticated() or security.local_bypass_allowed(g.s)
+    return (compliance.outreach_allowed(g.s) or security.is_authenticated()
+            or (not security.is_hosted() and security.local_bypass_allowed(g.s)))
 
 
 def _public_form_check(form, bucket, limit_per_hour):

@@ -66,7 +66,7 @@ Follow-ups then run daily at about 10 a.m. Eastern (see `vercel.json`) and whene
 
 ## Security and access
 
-- **Login:** the online version always requires a login. "No login" mode exists only on your own computer, and even there only for the computer itself (not phones or other devices on your Wi-Fi).
+- **Login:** the online version requires a login unless the owner turns it off (see "Turning the online login off"). "No login" mode exists only on your own computer, and even there only for the computer itself (not phones or other devices on your Wi-Fi).
 - **Passwords:** at least 12 characters, not a common password. Stored only as one-way hashes. 8 wrong tries from one address, or 10 on one account, lock sign-in for 15 minutes.
 - **Sessions:** end when you close the browser, 12 hours after sign-in, or after 3 hours without activity. Tick **Remember me** on the login page to stay signed in on that device for up to 30 days (signed out after a week without use); don't tick it on a shared computer. Changing a password signs out every other device; **Settings → Security → Sign out everywhere else** does the same for the owner.
 - **Roles** (More → Team): Owner/Broker, Administrator, Agent, Transaction coordinator, Marketing assistant, Property manager, Investment manager. What each can see is defined in one file, `permissions.py`, and checked on the server for every page, form and record. Agents only reach the contacts, deals and analyses that are theirs, even if they type another record's number into the address bar.
@@ -75,6 +75,12 @@ Follow-ups then run daily at about 10 a.m. Eastern (see `vercel.json`) and whene
 - **Stored passwords** (email, IMAP, Twilio) are encrypted. The app refuses to save them unencrypted. On your computer the key lives in `data/secret.key`; keep it with your database if you move computers.
 - **Activity log** (More → Activity log, owner only): sign-ins, refused access, exports, backups, deletions (with what was deleted), setting changes (names only, never values), team changes and broadcasts.
 - **Database upgrades** are versioned (`migrations.py`). On your computer the app copies `data/outreach.db` to `data/backups/` before every upgrade.
+
+### Turning the online login off (and back on)
+The owner chose to be able to run the live site without a password. In Vercel → the project → Settings → Environment Variables,
+`LOGIN_OFF_ONLINE` = `1` (Production only) turns the login off after the next deploy; every page then shows a yellow warning.
+**While it's off, anyone with the link can see, export and change everything, and send messages as you.** To require a
+password again, delete `LOGIN_OFF_ONLINE` and redeploy (Deployments → ⋯ → Redeploy). Preview links always require a login.
 
 ### Forgot the owner password?
 In Vercel, set `ADMIN_PASSWORD` to a new strong password and add `ADMIN_PASSWORD_RESET=1`, redeploy, sign in, change your password under More → Change my password, then delete `ADMIN_PASSWORD_RESET` and redeploy.

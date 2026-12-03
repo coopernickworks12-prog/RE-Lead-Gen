@@ -11,7 +11,8 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 |---|---|---|
 | 1. Critical foundation (security) | `phase-1-security` | **Live** (merged into main 2026-12-01 after owner approval) |
 | 2. UI and CRM | `phase-2-ui-crm` | **Live** (merged into main 2026-12-01 after owner approval) |
-| Extra: "Remember me" login | `remember-me` | Built and tested; waiting for approval to merge |
+| Extra: "Remember me" login | `remember-me` | **Live** |
+| Extra: live-site login off switch | `login-off-switch` | **Live**, switch ON (owner's request 2026-12-03) |
 | 3. BI and automation | — | Not started |
 | 4. Property and transaction intelligence | — | Not started |
 | 5. Investment portfolio | — | Not started |
@@ -19,14 +20,15 @@ Note: README/TESTING also mention "Phases 2–7" — those are the *original* bu
 
 ## Exact next step
 
-1. Owner approves `remember-me` → merge into `main` (fast-forward from 61afe50).
-2. Then, when the owner asks, start phase 3 (BI and automation) on branch `phase-3-automation`.
+1. When the owner asks, start phase 3 (BI and automation) on branch `phase-3-automation`.
 
-## "Remember me" (2026-12-01)
-Login checkbox. Unticked: browser-session cookie (ends when the browser closes) plus the 12 h absolute / 3 h idle
-limits. Ticked: persistent cookie, 30 days absolute / 7 days idle (security.REMEMBER_DAYS / REMEMBER_IDLE_DAYS).
-Password change, "sign out everywhere" and deactivation still end remembered sessions. Flask's
-PERMANENT_SESSION_LIFETIME is now 30 days (the cookie ceiling); the shorter limits are enforced in security.load_principal.
+## Live-site login switch (2026-12-03, owner's explicit request)
+The owner asked to disable the password on the live site after being told the risk (anyone with the link gets full
+access; brokerage client-data obligations). Implemented as `LOGIN_OFF_ONLINE=1` (Vercel, Production only), read in
+`security.online_login_off()`; never applies when `VERCEL_ENV=preview`. A warning banner shows on every page; audit
+entries record the actor as "anyone with the link (login turned off)". Public lead forms stay locked as before.
+Turning it back on = delete the variable and redeploy. Recommend turning it back on before storing real client data
+or sharing the link.
 
 ## Environment facts (checked 2026-12-01)
 

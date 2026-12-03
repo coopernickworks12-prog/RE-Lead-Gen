@@ -37,7 +37,7 @@
     <div class="sb-user">
       {% set uname = (me.name if me else 'Owner') or 'Owner' %}
       <a class="avatar" href="{{ url_for('account_password') }}" title="Change my password">{{ (uname.split()|map('first')|join)[:2]|upper }}</a>
-      <div class="who"><b>{{ uname }}</b><span>{{ ROLE_LABELS.get(my_role, my_role) }}{% if local_no_login %} · no login on this PC{% endif %}</span></div>
+      <div class="who"><b>{{ uname }}</b><span>{{ ROLE_LABELS.get(my_role, my_role) }}{% if online_login_off %} · login is off{% elif local_no_login %} · no login on this PC{% endif %}</span></div>
       {% if not local_no_login %}<form method="post" action="{{ url_for('logout') }}">{{ csrf_field() }}<button class="sb-btn" title="Log out" aria-label="Log out">{{ icon('logout', 16) }}</button></form>{% endif %}
     </div>
     {% endif %}
@@ -49,7 +49,9 @@
       <a class="brand" href="{{ url_for('dashboard') }}"><span class="mark">{{ icon('home', 14) }}</span>Real Estate Hub</a>
     </header>
   <main class="wrap">
-    {% if local_no_login %}
+    {% if online_login_off %}
+      <div class="banner warn"><strong>Login is turned off on this site.</strong> Anyone with the link can see, export and change everything here. To require a password again: in Vercel, delete the <code>LOGIN_OFF_ONLINE</code> setting and redeploy (see README).</div>
+    {% elif local_no_login %}
       <div class="banner info"><strong>No login on this computer.</strong> That's only allowed here on your own PC; the online version always asks for a password.</div>
     {% endif %}
     {% if config_warnings and can('settings.manage') %}

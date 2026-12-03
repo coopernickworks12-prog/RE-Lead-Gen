@@ -17,10 +17,12 @@ def _actor():
     u = getattr(g, "user", None)
     if u:
         return u["id"], u.get("email") or u.get("name") or f"user {u['id']}", u.get("role", "")
+    if getattr(g, "local_bypass", False):  # checked first: no-login visitors also count as owner
+        from security import is_hosted
+        label = "anyone with the link (login turned off)" if is_hosted() else "owner (no login, this computer)"
+        return None, label, "owner"
     if getattr(g, "owner_session", False):
         return None, "owner", "owner"
-    if getattr(g, "local_bypass", False):
-        return None, "owner (no login, this computer)", "owner"
     return None, "anonymous", ""
 
 

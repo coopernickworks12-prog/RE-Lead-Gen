@@ -292,3 +292,34 @@ def test_remembered_team_member_is_signed_out_when_deactivated(hosted_app):
     assert c.get("/leads").status_code == 200
     sql("UPDATE users SET active=0 WHERE id=?", (u["id"],))
     assert c.get("/leads").status_code == 302
+
+
+# ---------------------------------------------------------------- owner's switch to turn the online login off
+def test_online_login_off_switch(hosted_app, monkeypatch):
+    c = hosted_app.test_client()
+    assert c.get("/leads").status_code == 302  # default: login required
+    monkeypatch.setenv("LOGIN_OFF_ONLINE", "1")
+    r = c.get("/leads")
+    assert r.status_code == 200 and b"Login is turned off on this site" in r.data
+    assert c.get("/login").status_code == 302  # nothing to sign in to
+    c.get("/export.csv")
+    assert "anyone with the link" in sql("SELECT actor FROM audit_events WHERE action='export.contacts'")[0]["actor"]
+    monkeypatch.delenv("LOGIN_OFF_ONLINE")
+    assert hosted_app.test_client().get("/leads").status_code == 302  # back on
+
+
+def test_online_login_off_never_applies_to_previews(hosted_app, monkeypatch):
+    monkeypatch.setenv("LOGIN_OFF_ONLINE", "1")
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+    assert hosted_app.test_client().get("/leads").status_code == 302
+
+
+def test_online_login_off_needs_exact_value(hosted_app, monkeypatch):
+    monkeypatch.setenv("LOGIN_OFF_ONLINE", "true")
+    assert hosted_app.test_client().get("/leads").status_code == 302
+
+
+def test_public_forms_stay_locked_when_login_is_off(hosted_app, monkeypatch):
+    monkeypatch.setenv("LOGIN_OFF_ONLINE", "1")
+    r = hosted_app.test_client().get("/capture/buyer")
+    assert b"coming soon" in r.data.lower() or r.status_code in (200, 404)

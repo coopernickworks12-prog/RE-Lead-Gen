@@ -67,10 +67,22 @@ def _is_loopback(addr):
         return False
 
 
+ONLINE_LOGIN_OFF_ENV = "LOGIN_OFF_ONLINE"
+
+
+def online_login_off():
+    """The owner's switch to run the live site without a login: environment
+    variable LOGIN_OFF_ONLINE=1 in Vercel (Production only). Never applies to
+    preview links. Delete the variable and redeploy to require a login again."""
+    return (is_hosted() and os.environ.get(ONLINE_LOGIN_OFF_ENV) == "1"
+            and os.environ.get("VERCEL_ENV") != "preview")
+
+
 def local_bypass_allowed(settings):
-    """True only for the no-login mode on your own computer."""
+    """No-login mode: on your own computer (from that computer only), or on the
+    live site when the owner has switched the login off there."""
     if is_hosted():
-        return False
+        return online_login_off()
     if not _is_loopback(request.remote_addr):
         return False
     if any(request.headers.get(h) for h in ("X-Forwarded-For", "X-Real-IP", "Forwarded", "X-Forwarded-Host")):
